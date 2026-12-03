@@ -40,6 +40,7 @@ set(OPENMV_QT_HEADERS
     src/omv_debug.h
     src/omv_exceptions.h
     src/omv_image.h
+    src/omv_netdebug.h
     src/omv_port.h
     src/omv_transport.h
 )
@@ -51,11 +52,23 @@ set(OPENMV_QT_SOURCES
     src/omv_crc.cpp
     src/omv_debug.cpp
     src/omv_image.cpp
+    src/omv_netdebug.cpp
     src/omv_port.cpp
     src/omv_transport.cpp
 )
 
-add_library(openmv-qt ${OPENMV_QT_SOURCES} ${OPENMV_QT_HEADERS})
+# The camera-side network debugging agent (agent/omv_network_agent.py), embedded so that
+# OMVNetworkDebug::bootScript() can write it to a camera.
+set(OPENMV_QT_AGENT ${CMAKE_CURRENT_SOURCE_DIR}/agent/omv_network_agent.py)
+set(OPENMV_QT_AGENT_CPP ${CMAKE_CURRENT_BINARY_DIR}/omv_network_agent.cpp)
+add_custom_command(OUTPUT ${OPENMV_QT_AGENT_CPP}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${OPENMV_QT_AGENT} -DOUTPUT=${OPENMV_QT_AGENT_CPP}
+            -DSYMBOL=omvNetworkAgent -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedText.cmake
+    DEPENDS ${OPENMV_QT_AGENT} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedText.cmake
+    COMMENT "Embedding the network debugging agent"
+    VERBATIM)
+
+add_library(openmv-qt ${OPENMV_QT_SOURCES} ${OPENMV_QT_HEADERS} ${OPENMV_QT_AGENT_CPP})
 add_library(OpenMVQt::openmv-qt ALIAS openmv-qt)
 
 set_target_properties(openmv-qt PROPERTIES
@@ -104,6 +117,7 @@ if(OPENMV_QT_INSTALL)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES ${OPENMV_QT_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt)
+    install(FILES ${OPENMV_QT_AGENT} DESTINATION ${CMAKE_INSTALL_DATADIR}/openmv-qt)
     install(EXPORT OpenMVQtTargets
         NAMESPACE OpenMVQt::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenMVQt)

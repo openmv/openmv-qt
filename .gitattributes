@@ -1,0 +1,2 @@
+# The camera-side agent is embedded byte for byte; keep it LF everywhere.
+agent/*.py text eol=lf

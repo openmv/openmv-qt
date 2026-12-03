@@ -9,10 +9,22 @@ add_library(openmv-qt-fakes STATIC fakedevice.cpp fakedevice.h fakeport.h)
 target_link_libraries(openmv-qt-fakes PUBLIC openmv-qt)
 target_include_directories(openmv-qt-fakes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-foreach(test crc buffer misc image transport camera ports)
+foreach(test crc buffer misc image transport camera ports netdebug)
     add_executable(tst_${test} tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE openmv-qt-fakes Qt6::Test)
     add_test(NAME ${test} COMMAND tst_${test})
     # No display needed; the tests use QImage, never QPixmap or windows.
     set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
 endforeach()
+
+# The embedded agent is compared against its source.
+target_compile_definitions(tst_netdebug PRIVATE
+    OMV_AGENT_PATH="${PROJECT_SOURCE_DIR}/agent/omv_network_agent.py")
+
+# The agent is MicroPython, which CPython parses too: catch a syntax error before a camera does.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME agent_syntax COMMAND Python3::Interpreter -c
+        "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')"
+        ${PROJECT_SOURCE_DIR}/agent/omv_network_agent.py)
+endif()
