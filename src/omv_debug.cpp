@@ -31,14 +31,18 @@ void OMVDebug::setSink(std::function<void(const QString &)> sink)
 
 OMVDebug::OMVDebug()
     : m_buffer()
-    , m_dbg(isEnabled() ? std::optional<QDebug>(std::in_place, &m_buffer) : std::nullopt)
 {
+    if (isEnabled()) {
+        m_dbg.emplace(&m_buffer);
+    }
 }
 
 OMVDebug::OMVDebug(bool enabled)
     : m_buffer()
-    , m_dbg((enabled && isEnabled()) ? std::optional<QDebug>(std::in_place, &m_buffer) : std::nullopt)
 {
+    if (enabled && isEnabled()) {
+        m_dbg.emplace(&m_buffer);
+    }
 }
 
 OMVDebug::~OMVDebug()

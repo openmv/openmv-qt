@@ -121,4 +121,4 @@ private:
 
 } // namespace omv
 
-Q_DECLARE_METATYPE(omv::OMVNetworkCamera)
+Q_DECLARE_METATYPE(omv::OMVNetworkCamera) // GCOVR_EXCL_BR_LINE: Qt's macro

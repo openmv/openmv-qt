@@ -199,7 +199,7 @@ private:
     // Helpers: get channel id/name
     uint8_t getChannelId(const QString &name);
 
-    QSize bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio);
+    QSize bestFitAspect(qint64 maxBytes, int bpp, QSize ratio);
 };
 
 } // namespace omv

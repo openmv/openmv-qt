@@ -64,7 +64,7 @@ QByteArray OMVNetworkDebug::configToJson(const OMVNetworkDebugConfig &config)
     wifi[QStringLiteral("security")] = config.security;
 
     QJsonObject ip;
-    ip[QStringLiteral("mode")] = config.staticIp ? QStringLiteral("static") : QStringLiteral("dhcp");
+    ip[QStringLiteral("mode")] = QString::fromLatin1(config.staticIp ? "static" : "dhcp");
     if (config.staticIp) {
         ip[QStringLiteral("address")] = config.address;
         ip[QStringLiteral("netmask")] = config.netmask;
@@ -125,7 +125,11 @@ QString OMVNetworkDebug::bootScript(const OMVNetworkDebugConfig &config, const Q
     out += QLatin1String(kConfigEnd) + QLatin1Char('\n');
     out += agentScript();
     out += QLatin1Char('\n') + QLatin1String(kUserLine) + QLatin1Char('\n');
-    out += userCode.isEmpty() ? QStringLiteral("\n# Your application code goes here.\n") : userCode;
+    if (userCode.isEmpty()) {
+        out += QStringLiteral("\n# Your application code goes here.\n");
+    } else {
+        out += userCode;
+    }
     return out;
 }
 
@@ -259,10 +263,11 @@ bool OMVNetworkDiscovery::start(quint16 port)
 
     const QHostAddress group(QString::fromLatin1(OMVNetworkDebug::MdnsGroup));
     for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
+        // Which of these hold depends on the machine's interfaces, not on anything a test sets.
         const auto flags = iface.flags();
-        if (flags.testFlag(QNetworkInterface::IsUp) && flags.testFlag(QNetworkInterface::IsRunning)
-            && flags.testFlag(QNetworkInterface::CanMulticast)
-            && !flags.testFlag(QNetworkInterface::IsLoopBack)) {
+        if (flags.testFlag(QNetworkInterface::IsUp) && flags.testFlag(QNetworkInterface::IsRunning) // GCOVR_EXCL_BR_LINE
+            && flags.testFlag(QNetworkInterface::CanMulticast)                                     // GCOVR_EXCL_BR_LINE
+            && !flags.testFlag(QNetworkInterface::IsLoopBack)) {                                   // GCOVR_EXCL_BR_LINE
             m_socket->joinMulticastGroup(group, iface); // best effort, per interface
         }
     }

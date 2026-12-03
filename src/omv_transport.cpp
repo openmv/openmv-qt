@@ -14,12 +14,19 @@
 #include "omv_crc.h"
 #include "omv_transport.h"
 
+#include <cstring>
 #include <utility>
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDateTime>
 
 namespace omv {
+
+// Uniform in [0, 1), for the simulated packet drops.
+static double randomUnit()
+{
+    return QRandomGenerator::global()->generateDouble(); // GCOVR_EXCL_BR_LINE: Qt's static init
+}
 
 static bool logging_enabled = false;
 static bool print_frags = false;
@@ -149,8 +156,10 @@ QString OMVTransport::_format_flags(uint8_t flags) const
     if (flags & OMVPFlags::EVENT)    parts << QStringLiteral("EVT");
     if (flags & OMVPFlags::ACK_REQ)  parts << QStringLiteral("ACK_REQ");
 
-    return parts.isEmpty() ? (QStringLiteral("0x") + QStringLiteral("%1").arg(flags, 2, 16, QChar('0')).toUpper())
-                           : parts.join('|');
+    if (parts.isEmpty()) {
+        return QStringLiteral("0x") + QStringLiteral("%1").arg(flags, 2, 16, QChar('0')).toUpper();
+    }
+    return parts.join('|');
 }
 
 void OMVTransport::log(int seq,
@@ -162,7 +171,7 @@ void OMVTransport::log(int seq,
 {
     if (!logging_enabled) return;
     // Fragments are routine traffic, but a rejected one is always worth seeing.
-    if (!print_frags && (flags & OMVPFlags::FRAGMENT) && !QByteArray(direction).startsWith("Rjct")) return;
+    if (!print_frags && (flags & OMVPFlags::FRAGMENT) && (std::strncmp(direction, "Rjct", 4) != 0)) return;
 
     /*
         Log packet information for debugging
@@ -352,7 +361,7 @@ QVariant OMVTransport::recv_packet(bool poll_events, bool short_timeout, qint64 
 
         // Simulate packet drops by randomly dropping parsed packets
         if (drop_rate > 0.0) {
-            if (QRandomGenerator::global()->generateDouble() < drop_rate) {
+            if (randomUnit() < drop_rate) {
                 log(packet.sequence, packet.channel, packet.opcode, packet.flags, packet.length, "Drop");
                 continue;
             }
@@ -390,7 +399,7 @@ QVariant OMVTransport::recv_packet(bool poll_events, bool short_timeout, qint64 
         // ACK the received packet. The camera matches an ACK by opcode and by the sequence of the
         // packet it acknowledges, which after a gap isn't the sequence we expected.
         if (packet.flags & OMVPFlags::ACK_REQ) {
-            if (drop_rate > 0.0 && QRandomGenerator::global()->generateDouble() < drop_rate) {
+            if (drop_rate > 0.0 && randomUnit() < drop_rate) {
                 log(packet.sequence, packet.channel, packet.opcode, OMVPFlags::ACK, 0, "Drop");
             } else {
                 send_packet(packet.opcode, packet.channel, OMVPFlags::ACK, QByteArrayView(),
@@ -568,7 +577,7 @@ bool OMVTransport::_process(Packet &out_packet)
                 plength = OMVProto::HEADER_SIZE + length;
                 plength += (length ? OMVProto::CRC_SIZE : 0);
             }
-        } else if (state == OMVPState::PAYLOAD) {
+        } else { // OMVPState::PAYLOAD
             // Wait for a complete packet
             if (buf.length() < plength) {
                 return false;

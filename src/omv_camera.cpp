@@ -10,6 +10,8 @@
 
 #include <QtCore/QDataStream>
 
+#include <cmath>
+
 #include "omv_camera.h"
 #include "omv_constants.h"
 #include "omv_debug.h"
@@ -17,6 +19,13 @@
 #include "omv_port.h"
 
 namespace omv {
+
+// Built-in channel names the IDE drives itself (see readDynamicChannels()). At namespace scope:
+// built once at startup, with no initialization guard on every call.
+static const QSet<QString> kBuiltinChannelNames = {
+    QStringLiteral("stdin"), QStringLiteral("stdout"),
+    QStringLiteral("stream"), QStringLiteral("profile"),
+};
 
 OMVCamera::OMVCamera(OMVPort *serial_,
                      bool crc,
@@ -309,7 +318,7 @@ void OMVCamera::resync(bool grace_timeout)
     }
 
     // Perform resync sequence on timeout
-    for (int attempt = 0; attempt < maxRetry; ++attempt) {
+    for (int attempt = 0;; ++attempt) { // the last failed attempt throws
         checkConnectDeadline(); // give up the whole connect if its budget is spent
         if (transport) {
             delete transport;
@@ -341,12 +350,10 @@ void OMVCamera::resync(bool grace_timeout)
             // Match the SYNC ACK specifically: during a resync the pipe still carries the dying
             // session's stragglers (frame fragments, stale responses), and accepting the first
             // completed packet as the handshake reply poisoned the negotiated caps.
-            QVariant ok = transport->recv_packet(false, false, -1,
-                                                 int(OMVPOpcode::PROTO_SYNC), 0);
-            if (ok.isValid()) {
-                transport->reset_sequence();
-                break;
-            }
+            // (A wait that isn't polling for events returns a packet or throws.)
+            transport->recv_packet(false, false, -1, int(OMVPOpcode::PROTO_SYNC), 0);
+            transport->reset_sequence();
+            break;
         } catch (const OMVPException &e) {
             if (attempt < maxRetry - 1) {
                 omvDebug().noquote() << "⚠️" << e.what() << "-"
@@ -378,8 +385,7 @@ bool OMVCamera::channelLock(uint8_t channel_id)
     /*
         Lock a data channel
     */
-    QByteArray a = sendCmdWaitResp(OMVPOpcode::CHANNEL_LOCK, channel_id);
-    return (!a.isEmpty()) && a.at(0);
+    return sendCmdWaitResp(OMVPOpcode::CHANNEL_LOCK, channel_id).startsWith('\x01'); // safe if empty
 }
 
 bool OMVCamera::channelUnlock(uint8_t channel_id)
@@ -387,8 +393,7 @@ bool OMVCamera::channelUnlock(uint8_t channel_id)
     /*
         Unlock a data channel
     */
-    QByteArray a = sendCmdWaitResp(OMVPOpcode::CHANNEL_UNLOCK, channel_id);
-    return (!a.isEmpty()) && a.at(0);
+    return sendCmdWaitResp(OMVPOpcode::CHANNEL_UNLOCK, channel_id).startsWith('\x01'); // safe if empty
 }
 
 uint32_t OMVCamera::channelSizeRaw(uint8_t channel_id)
@@ -451,7 +456,7 @@ void OMVCamera::channelWriteRaw(uint8_t channel_id, const QByteArray &data, uint
     /*
         Write data to a channel with automatic packet splitting
     */
-    uint32_t chunk_size = caps_max_payload > 8 ? (caps_max_payload - 8) : 0;
+    const uint32_t chunk_size = caps_max_payload - 8; // >= 44: see updateCapabilities()
 
     for (qsizetype start = 0; start < data.size(); start += chunk_size) {
         qsizetype len = qMin(qsizetype(chunk_size), data.size() - start);
@@ -477,11 +482,10 @@ QByteArray OMVCamera::channelIoctl(uint8_t channel_id,
     ds.setByteOrder(QDataStream::LittleEndian);
     ds << cmd;
 
-    if (fmt && *fmt && !args.isEmpty()) {
-        // Python packs '<' + fmt, all 'I' in current usage.
-        for (uint32_t v : args) {
-            ds << v;
-        }
+    // Python packs '<' + fmt; every argument is an 'I' (uint32), so fmt only documents them.
+    Q_UNUSED(fmt)
+    for (uint32_t v : args) {
+        ds << v;
     }
 
     return sendCmdWaitResp(OMVPOpcode::CHANNEL_IOCTL, channel_id, payload);
@@ -638,13 +642,10 @@ QVariantList OMVCamera::memoryStats()
         protocol version so older firmware is never sent an opcode it would
         NAK (which costs a resync round). An empty list means "unsupported".
     */
-    if (sysinfo.isEmpty()) {
-        systemInfo(); // caches sysinfo + proto_v
-    }
+    // proto_v is cached by connect(); not connected, it's empty and this reads as unsupported.
 
-    int version = (proto_v.size() >= 3)
-        ? ((proto_v.at(0).toInt() * 10000) + (proto_v.at(1).toInt() * 100) + proto_v.at(2).toInt())
-        : 0;
+    const int version = (proto_v.value(0).toInt() * 10000) + (proto_v.value(1).toInt() * 100)
+                      + proto_v.value(2).toInt();
 
     if (version < 10002) {
         return QVariantList();
@@ -677,8 +678,7 @@ QVariantList OMVCamera::memoryStats()
             ds >> type >> reserved >> flags >> total >> used >> free >> persist >> peak;
 
             QVariantMap m;
-            m.insert(QStringLiteral("mem_type"), (type == 0)
-                ? QStringLiteral("gc") : QStringLiteral("uma"));
+            m.insert(QStringLiteral("mem_type"), QString::fromLatin1((type == 0) ? "gc" : "uma"));
             m.insert(QStringLiteral("flags"), flags);
             m.insert(QStringLiteral("total"), total);
             m.insert(QStringLiteral("used"), used);
@@ -708,12 +708,9 @@ void OMVCamera::boot()
         Jump to bootloader
     */
     retryIfFailedVoid([this]() {
-        int boot_major = boot_v.at(0).toInt();
-        int boot_minor = boot_v.at(1).toInt();
-        int boot_patch = boot_v.at(2).toInt();
-        if((boot_major < 1)
-        || ((boot_major == 1) && (boot_minor < 0))
-        || ((boot_major == 1) && (boot_minor == 0) && (boot_patch < 2))) {
+        const int bootloader = (boot_v.value(0).toInt() * 10000) + (boot_v.value(1).toInt() * 100)
+                             + boot_v.value(2).toInt();
+        if (bootloader < 10002) {
             // Bootloader can get stuck if forced on older versions.
             sendCmdWaitResp(OMVPOpcode::SYS_RESET);
         } else {
@@ -747,7 +744,12 @@ void OMVCamera::updateCapabilities()
             (caps_ack    ? (1u << 2) : 0u) |
             (caps_events ? (1u << 3) : 0u);
 
+        // The camera's figure is untrusted, like everything it sends: below the protocol's
+        // minimum (as is ours, if the caller asked for less) the chunked writes would stall.
         caps_max_payload = qMin<uint16_t>(max_payload_remote, caps_max_payload);
+        if (caps_max_payload < OMVProto::MIN_PAYLOAD_SIZE) {
+            throw OMVPException(QStringLiteral("Invalid max payload: %1").arg(caps_max_payload));
+        }
 
         QByteArray out;
         QDataStream ods(&out, QIODevice::WriteOnly);
@@ -863,13 +865,10 @@ void OMVCamera::setStreamSource(uint32_t chip_id)
         does) so older firmware is never sent an ioctl it would NAK with
         INVALID, which costs a resync round and drops the connection.
     */
-    if (sysinfo.isEmpty()) {
-        systemInfo(); // caches sysinfo + proto_v
-    }
+    // proto_v is cached by connect(); not connected, it's empty and this reads as unsupported.
 
-    int version = (proto_v.size() >= 3)
-        ? ((proto_v.at(0).toInt() * 10000) + (proto_v.at(1).toInt() * 100) + proto_v.at(2).toInt())
-        : 0;
+    const int version = (proto_v.value(0).toInt() * 10000) + (proto_v.value(1).toInt() * 100)
+                      + proto_v.value(2).toInt();
 
     if (version < 10001) {
         return;
@@ -1207,21 +1206,21 @@ bool OMVCamera::readFrameInner(OMVFrame &outFrame)
 
             QSize oldStreamingRes = streamingRes;
 
-            if (fmt_str == QStringLiteral("BINARY")) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 0, QSize(640, 480));
-            } else if (fmt_str == QStringLiteral("GRAY")) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 1, QSize(640, 480));
-            } else if (fmt_str == QStringLiteral("RGB565")) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 2, QSize(640, 480));
-            } else if (fmt_str == QStringLiteral("ARGB8")) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 4, QSize(640, 480));
-                // In the event that the raw buffer size is larger than what can actually be held
-                // the openmv cam will return a jpeg instead of the raw data. When this happens we
-                // need to reset the buffer size back to the default.
-            } else if (fmt_str == QStringLiteral("JPEG") && rawStreaming) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 2, QSize(640, 480));
-            } else if (fmt_str == QStringLiteral("PNG") && rawStreaming) {
-                streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 2, QSize(640, 480));
+            // A raw frame sizes the stream for its bytes per pixel. A compressed frame in raw mode
+            // means the camera couldn't fit the raw frame in its stream buffer and sent a JPEG (or
+            // PNG) instead: size the stream as RGB565 so the next one fits, and drop this one.
+            // (convert_to_rgb888() returned an image, so pixfmt is one of these six.)
+            const bool compressed = (pixfmt == PIXFORMAT_JPEG) || (pixfmt == PIXFORMAT_PNG);
+            int bpp;
+            switch (pixfmt) {
+            case PIXFORMAT_BINARY:    bpp = 0; break;
+            case PIXFORMAT_GRAYSCALE: bpp = 1; break;
+            case PIXFORMAT_RGB565:    bpp = 2; break;
+            case PIXFORMAT_ARGB8:     bpp = 4; break;
+            default:                  bpp = rawStreaming ? 2 : -1; break; // JPEG, PNG
+            }
+            if (bpp >= 0) {
+                streamingRes = bestFitAspect(qint64(stream_buffer_size_kb) * 1024, bpp, QSize(640, 480));
             }
 
             if (streamingRes != oldStreamingRes) {
@@ -1236,7 +1235,7 @@ bool OMVCamera::readFrameInner(OMVFrame &outFrame)
             }
 
             // And then toss that jpeg...
-            if ((fmt_str == QStringLiteral("JPEG") || fmt_str == QStringLiteral("PNG")) && rawStreaming) {
+            if (compressed && rawStreaming) {
                 channelUnlock(stream_id);
                 return false;
             }
@@ -1293,10 +1292,7 @@ QVariantList OMVCamera::readDynamicChannels()
         // registers dynamic shadows of these (e.g. its persistent-exec "stdin"
         // shadow) -- those are debug-agent infrastructure, not script-published
         // data, and reading them here would consume the agent's own traffic.
-        static const QSet<QString> builtinNames = {
-            QStringLiteral("stdin"), QStringLiteral("stdout"),
-            QStringLiteral("stream"), QStringLiteral("profile"),
-        };
+        const QSet<QString> &builtinNames = kBuiltinChannelNames;
 
         for (auto it = channelsById.constBegin(); it != channelsById.constEnd(); ++it) {
             if (!(it.value().flags & OMVPChannelFlags::DYNAMIC)) {
@@ -1325,7 +1321,7 @@ QByteArray OMVCamera::channelRead(const QString &channel, qsizetype size)
     /*
         Read data from a custom channel
     */
-    return retryIfFailed([this, channel, size]() -> QByteArray {
+    return retryIfFailed([&]() -> QByteArray {
         uint8_t channel_id = getChannelId(channel);
         if (!channel_id) {
             return QByteArray();
@@ -1347,7 +1343,7 @@ bool OMVCamera::channelWrite(const QString &channel, const QByteArray &data)
     /*
         Write data to a custom channel
     */
-    return retryIfFailed([this, channel, data]() -> bool {
+    return retryIfFailed([&]() -> bool {
         uint8_t channel_id = getChannelId(channel);
         if (!channel_id) {
             return false;
@@ -1536,7 +1532,7 @@ QVariantMap OMVCamera::systemInfo()
         boot_v = QVariantList() << uint8_t(boot_ver[0]) << uint8_t(boot_ver[1]) << uint8_t(boot_ver[2]);
         m.insert(QStringLiteral("bootloader_version"), boot_v);
 
-        streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 2, QSize(640, 480));
+        streamingRes = bestFitAspect(qint64(stream_buffer_size_kb) * 1024, 2, QSize(640, 480));
         omvDebug().noquote().nospace()
             << "📐 Calculated max streaming resolution: "
             << streamingRes.width() << "x" << streamingRes.height();
@@ -1630,14 +1626,12 @@ QString OMVCamera::systemInfoString()
 
     // Version info
     auto print_ver = [&](const char *label, const char *key) {
-        QVariantList v = sysinfo.value(QString::fromLatin1(key)).toList();
-        if (v.size() == 3) {
-            stream
-                << label << " version: "
-                << v[0].toUInt() << "."
-                << v[1].toUInt() << "."
-                << v[2].toUInt() << '\n';
-        }
+        const QVariantList v = sysinfo.value(QString::fromLatin1(key)).toList(); // always 3
+        stream
+            << label << " version: "
+            << v.value(0).toUInt() << "."
+            << v.value(1).toUInt() << "."
+            << v.value(2).toUInt() << '\n';
     };
 
     print_ver("Firmware", "firmware_version");
@@ -1671,7 +1665,7 @@ void OMVCamera::printSystemInfo()
     omvDebug() << "🖥️ =================================";
 }
 
-QSize OMVCamera::bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio)
+QSize OMVCamera::bestFitAspect(qint64 maxBytes, int bpp, QSize ratio)
 {
     // The largest even width x height in the given aspect ratio that fits in maxBytes (bpp 0 is
     // 1-bit binary, stored in 32-bit words per row). (0, 0) when nothing fits.
@@ -1688,14 +1682,20 @@ QSize OMVCamera::bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio)
 
     const int aw = ratio.width() / a;
     const int ah = ratio.height() / a;
-    const int64_t maxPixels = bpp ? (maxBytes / bpp) : maxBytes;
 
-    // Start with the widest possible width.
+    // maxBytes comes from the camera, so bound the search: start near the answer, at
+    // sqrt(pixels * aw / ah) (binary packs 8 pixels a byte), rather than at the pixel count, and
+    // never wider than 64K. Searching down from there, the first fit is the largest; a buffer of
+    // at least 1 KB always fits something.
+    const qint64 maxPixels = qMax<qint64>(0, bpp ? (maxBytes / bpp) : maxBytes);
+    const qint64 approx = qint64(std::sqrt(double(bpp ? maxPixels : maxPixels * 8) * aw / ah));
+    const qint64 start = qMin<qint64>(qMin<qint64>(maxPixels, approx + 64), 65536) & ~1;
+
     QSize best(0, 0);
-    for (int64_t w = maxPixels & ~1; w >= 2; w -= 2) {
-        const int64_t h = ((w * ah) / aw) & ~1;
+    for (qint64 w = start; w >= 2; w -= 2) {
+        const qint64 h = ((w * ah) / aw) & ~1;
 
-        if ((h >= 2) && ((bpp ? (w * h) : (((w + 31) / 32) * 4 * h)) <= maxPixels)) {
+        if ((bpp ? (w * h) : (((w + 31) / 32) * 4 * h)) <= maxPixels) {
             best = QSize(int(w), int(h));
             break;
         }

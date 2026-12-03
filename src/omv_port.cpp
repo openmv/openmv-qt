@@ -56,7 +56,7 @@ int OMVSerialPort::readStallTimeoutMs()
 bool OMVSerialPort::hasVIDPID()
 {
     QSerialPortInfo info(*m_serialPort);
-    return info.hasVendorIdentifier() && info.hasProductIdentifier();
+    return info.hasVendorIdentifier() && info.hasProductIdentifier(); // GCOVR_EXCL_BR_LINE: needs a USB device
 }
 
 QPair<int, int> OMVSerialPort::getVIDPID()

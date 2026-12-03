@@ -41,6 +41,9 @@ static constexpr uint32_t PIXFORMAT_PNG       = 0x06070000;  // Variable size PN
         If out_format_string is provided, it receives "GRAY", "RGB565", "JPEG",
         or a hex string for unknown formats.
 */
+// The largest width or height convert_to_rgb888() accepts.
+static constexpr int kMaxDimension = 32768;
+
 QImage convert_to_rgb888(const QByteArray &raw_data,
                          int width,
                          int height,

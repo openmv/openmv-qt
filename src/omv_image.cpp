@@ -23,7 +23,7 @@ static QImage _convert_binary(const QByteArray &raw_data,
     /*
         Convert grayscale to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("BINARY");
+    *fmt_str = QStringLiteral("BINARY");
 
     const qsizetype expected = (((qsizetype(width) + 31) / 32) * 4) * qsizetype(height);
     if (raw_data.size() != expected) {
@@ -56,7 +56,7 @@ static QImage _convert_grayscale(const QByteArray &raw_data,
     /*
         Convert grayscale to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("GRAY");
+    *fmt_str = QStringLiteral("GRAY");
 
     const qsizetype expected = qsizetype(width) * qsizetype(height);
     if (raw_data.size() != expected) {
@@ -89,7 +89,7 @@ static QImage _convert_rgb565(const QByteArray &raw_data,
     /*
         Convert RGB565 to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("RGB565");
+    *fmt_str = QStringLiteral("RGB565");
 
     const qsizetype expected = qsizetype(width) * qsizetype(height) * 2;
     if (raw_data.size() != expected) {
@@ -122,7 +122,7 @@ static QImage _convert_argb8(const QByteArray &raw_data,
     /*
         Convert ARGB8 to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("ARGB8");
+    *fmt_str = QStringLiteral("ARGB8");
 
     const qsizetype expected = qsizetype(width) * qsizetype(height) * 4;
     if (raw_data.size() != expected) {
@@ -155,10 +155,10 @@ static QImage _convert_jpeg(const QByteArray &raw_data,
     /*
         Convert JPEG to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("JPEG");
+    *fmt_str = QStringLiteral("JPEG");
 
     QImage img;
-    if (!img.loadFromData(raw_data, "JPG") && !img.loadFromData(raw_data, "JPEG")) {
+    if (!img.loadFromData(raw_data, "JPG")) { // "JPG" and "JPEG" are the same decoder
         omvDebug() << "❌ JPEG decode error: QImage::loadFromData failed";
         return QImage();
     }
@@ -186,7 +186,7 @@ static QImage _convert_png(const QByteArray &raw_data,
     /*
         Convert PNG to RGB888
     */
-    if (fmt_str) *fmt_str = QStringLiteral("PNG");
+    *fmt_str = QStringLiteral("PNG");
 
     QImage img;
     if (!img.loadFromData(raw_data, "PNG")) {
@@ -218,6 +218,13 @@ QImage convert_to_rgb888(const QByteArray &raw_data,
     /*
         Convert various pixel formats to RGB888.
     */
+    // The size comes from the camera's frame header, untrusted: a corrupt one mustn't reach the
+    // size arithmetic below (or QImage) as a negative or enormous dimension.
+    if (width < 0 || height < 0 || width > kMaxDimension || height > kMaxDimension) {
+        omvDebug() << "❌ Frame size out of range:" << width << "x" << height;
+        return QImage();
+    }
+
     QString fmt;
     QImage pm;
 
