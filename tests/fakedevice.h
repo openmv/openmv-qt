@@ -81,6 +81,14 @@ public:
     bool ack = true;
     bool events = true;
     uint16_t maxPayload = 4082;
+    // The payload the device starts with (and returns to on a sync or soft reboot): 4082 for a
+    // 4 KB protocol buffer, 8178 on boards with 8 KB, such as the OpenMV N6.
+    uint16_t defaultMaxPayload = 4082;
+
+    // A soft reboot as the firmware does it when a script it didn't start through the protocol
+    // ends (main.py, say): the protocol restarts with its defaults and sequence 0, and the host
+    // isn't told.
+    void softReboot();
 
     // State the host drives.
     QMap<uint8_t, Channel> channels;

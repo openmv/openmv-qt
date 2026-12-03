@@ -444,6 +444,34 @@ private slots:
         QCOMPARE(r.dev.opcodes.count(OMVPOpcode::PROTO_SYNC), syncs + 1);
     }
 
+    // A soft reboot the camera doesn't announce (stopping main.py after a cold boot) puts it back
+    // on its defaults: ACKs on and, on an N6, 8 KB fragments the host would reject as oversized.
+    // Its sequence restarts too, so the next command -- here a stdout poll, whose failures are
+    // otherwise swallowed -- is NAKed; that must resync before the next command, not just carry
+    // on with mismatched caps until a fragmented frame read times out.
+    void unannouncedSoftRebootResyncs()
+    {
+        Rig r;
+        r.dev.defaultMaxPayload = 8178;
+        r.cam.connect();
+        QVERIFY(!r.dev.ack);
+        QCOMPARE(r.dev.maxPayload, 4096);
+
+        r.dev.setFrame(FakeDevice::frame(64, 64, PIXFORMAT_GRAYSCALE, QByteArray(64 * 64, 'x')));
+        r.dev.softReboot();
+        QVERIFY(r.cam.readStdout().isEmpty()); // NAKed: reads as empty
+        r.dev.opcodes.clear();
+        OMVFrame f;
+        QVERIFY(r.cam.readFrame(f));
+        QCOMPARE(f.image.size(), QSize(64, 64));
+        // Resynced first, then one read: not a failed read (a 3 s timeout in the IDE) and a retry.
+        QCOMPARE(r.dev.opcodes.first(), uint8_t(OMVPOpcode::PROTO_SYNC));
+        QCOMPARE(r.dev.opcodes.count(OMVPOpcode::PROTO_SYNC), 1);
+        QCOMPARE(r.dev.opcodes.count(OMVPOpcode::CHANNEL_READ), 1);
+        QVERIFY(!r.dev.ack);
+        QCOMPARE(r.dev.maxPayload, 4096);
+    }
+
     // Without events the IDE polls, and the frame/script state comes from CHANNEL_POLL.
     void pollingWithoutEvents()
     {

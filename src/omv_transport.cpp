@@ -159,7 +159,8 @@ void OMVTransport::log(int seq,
                        const char *direction)
 {
     if (!logging_enabled) return;
-    if (!print_frags && (flags & OMVPFlags::FRAGMENT)) return;
+    // Fragments are routine traffic, but a rejected one is always worth seeing.
+    if (!print_frags && (flags & OMVPFlags::FRAGMENT) && !QByteArray(direction).startsWith("Rjct")) return;
 
     /*
         Log packet information for debugging

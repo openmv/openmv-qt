@@ -35,7 +35,6 @@ enum : uint16_t {
 
 constexpr int HEADER_SIZE = 10;
 constexpr uint16_t MIN_PAYLOAD = 52;
-constexpr uint16_t MAX_PAYLOAD = 4082;
 
 uint16_t le16(const char *p)
 {
@@ -187,6 +186,14 @@ void FakeDevice::send(uint8_t opcode, uint8_t channel, const QByteArray &payload
     } while (offset < payload.size());
 }
 
+void FakeDevice::softReboot()
+{
+    crc = seq = ack = events = true;
+    maxPayload = defaultMaxPayload;
+    m_sequence = 0;
+    running = false;
+}
+
 void FakeDevice::sendStatus(uint8_t opcode, uint8_t channel, uint16_t status)
 {
     if (status == S_SUCCESS) {
@@ -294,7 +301,7 @@ void FakeDevice::process(uint8_t channel, uint8_t opcode, const QByteArray &payl
     case PROTO_SYNC:
         // Back to the defaults, as on a fresh connection.
         crc = seq = ack = events = true;
-        maxPayload = MAX_PAYLOAD;
+        maxPayload = defaultMaxPayload;
         m_sequence = 0;
         sendStatus(opcode, channel, S_SUCCESS);
         m_sequence = 0;
@@ -311,7 +318,7 @@ void FakeDevice::process(uint8_t channel, uint8_t opcode, const QByteArray &payl
 
     case PROTO_SET_CAPS: {
         const uint16_t mp = payload.size() >= 6 ? le16(payload.constData() + 4) : 0;
-        if (payload.size() != 16 || mp < MIN_PAYLOAD || mp > MAX_PAYLOAD) {
+        if (payload.size() != 16 || mp < MIN_PAYLOAD || mp > defaultMaxPayload) {
             sendStatus(opcode, channel, S_INVALID);
             break;
         }

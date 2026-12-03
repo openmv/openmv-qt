@@ -228,6 +228,13 @@ QByteArray OMVCamera::sendCmdWaitResp(uint8_t opcode,
         omvDebug() << "❌ sendCmdWaitResp exception:" << e.what();
         // Gracefully handle channel size requests during disconnect.
         if (opcode == OMVPOpcode::CHANNEL_SIZE) {
+            // A SEQUENCE NAK means the camera's protocol restarted: a soft reboot it didn't
+            // announce, such as stopping main.py after a cold boot. It is back on its default
+            // caps (ACKs on, and on an N6 fragments larger than ours), so resync before the next
+            // command rather than let a fragmented read time out on them.
+            if (dynamic_cast<const OMVPSequenceException *>(&e)) {
+                resyncPending = true;
+            }
             return QByteArray(4, 0);
         }
         resync(false); // no grace timeout
