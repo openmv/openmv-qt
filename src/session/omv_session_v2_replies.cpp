@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO's handling of the v2 results. For v2 the serial thread does each command start to
+ * OMVSession's handling of the v2 results. For v2 the serial thread does each command start to
  * finish and sends back the result; these connections take it, release the command's place in the
  * queue, and pass the result on.
  */
@@ -13,17 +13,17 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-void OpenMVPluginIO::connectV2Results()
+void OMVSession::connectV2Results()
 {
-    connect(m_port, &OpenMVPluginSerialPort::enableV2ProtocolResponse,
-            this, &OpenMVPluginIO::protocolVersionDone);
+    connect(m_port, &OMVSerialThread::enableV2ProtocolResponse,
+            this, &OMVSession::protocolVersionDone);
 
     // Timeout or errored polls release their queue token but are not
     // forwarded: a dying link must not repaint the pane views.
-    connect(m_port, &OpenMVPluginSerialPort::memoryStats,
+    connect(m_port, &OMVSerialThread::memoryStats,
             this, [this] (bool timeout, bool error, const QVariantList &entries) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_MEMORY_STATS_CPL);
@@ -31,7 +31,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::systemInfo,
+    connect(m_port, &OMVSerialThread::systemInfo,
             this, [this] (bool timeout, bool error, const QVariantMap &info) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SYSTEM_INFO_CPL);
@@ -39,7 +39,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::protocolStats,
+    connect(m_port, &OMVSerialThread::protocolStats,
             this, [this] (bool timeout, bool error, const QVariantMap &host,
                           const QVariantMap &device, const QVariantList &channels) {
                 if (timeout) m_timeout = true;
@@ -48,7 +48,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::channelsData,
+    connect(m_port, &OMVSerialThread::channelsData,
             this, [this] (bool timeout, bool error, const QVariantList &channels) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_READ_CHANNELS_CPL);
@@ -56,7 +56,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::writeChannelDone,
+    connect(m_port, &OMVSerialThread::writeChannelDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_WRITE_CHANNEL_CPL);
@@ -64,7 +64,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::firmwareVersion,
+    connect(m_port, &OMVSerialThread::firmwareVersion,
             this, [this] (bool timeout, int major, int minor, int patch) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_FIRMWARE_VERSION_CPL);
@@ -72,7 +72,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::jpegPreferred,
+    connect(m_port, &OMVSerialThread::jpegPreferred,
             this, [this] (bool timeout, bool preferred) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_JPEG_PREFERRED_CPL);
@@ -80,7 +80,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::frameBufferData,
+    connect(m_port, &OMVSerialThread::frameBufferData,
             this, [this] (bool timeout, const QPixmap &data) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_FRAME_BUFFER_DATA_CPL);
@@ -90,13 +90,13 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::cameraFrameRate,
+    connect(m_port, &OMVSerialThread::cameraFrameRate,
             this, [this] (double fps) { emit cameraFrameRate(fps); });
 
-    connect(m_port, &OpenMVPluginSerialPort::frameBufferFormat,
+    connect(m_port, &OMVSerialThread::frameBufferFormat,
             this, [this] (uint format) { emit frameBufferFormat(format); });
 
-    connect(m_port, &OpenMVPluginSerialPort::setStreamSourceDone,
+    connect(m_port, &OMVSerialThread::setStreamSourceDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_STREAM_SOURCE_CPL);
@@ -104,7 +104,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::archString,
+    connect(m_port, &OMVSerialThread::archString,
             this, [this] (bool timeout, const QString &arch) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_ARCH_STRING_CPL);
@@ -112,7 +112,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::scriptExecDone,
+    connect(m_port, &OMVSerialThread::scriptExecDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SCRIPT_EXEC_CPL);
@@ -120,7 +120,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::scriptStopDone,
+    connect(m_port, &OMVSerialThread::scriptStopDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SCRIPT_STOP_CPL);
@@ -128,7 +128,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::scriptRunning,
+    connect(m_port, &OMVSerialThread::scriptRunning,
             this, [this] (bool timeout, bool running) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SCRIPT_RUNNING_CPL);
@@ -136,7 +136,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::sysResetDone,
+    connect(m_port, &OMVSerialThread::sysResetDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SYSTEM_RESET_CPL);
@@ -144,7 +144,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::fbEnableDone,
+    connect(m_port, &OMVSerialThread::fbEnableDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_FRAME_BUFFER_ENABLE_CPL);
@@ -152,7 +152,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::jpegEnableDone,
+    connect(m_port, &OMVSerialThread::jpegEnableDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_JPEG_ENABLE_CPL);
@@ -160,7 +160,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::printData,
+    connect(m_port, &OMVSerialThread::printData,
             this, [this] (bool timeout, const QByteArray &data) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_PRINT_DATA_CPL);
@@ -179,7 +179,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::sensorIdDone,
+    connect(m_port, &OMVSerialThread::sensorIdDone,
             this, [this] (bool timeout, QList<int> ids) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SENSOR_ID_CPL);
@@ -187,7 +187,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::getStateDone,
+    connect(m_port, &OMVSerialThread::getStateDone,
             this, [this] (bool timeout, bool running, bool profileEnabled, bool hasPMU,
                           const QByteArray &data, const QPixmap &img) {
                 if (timeout) m_timeout = true;
@@ -216,7 +216,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::readProfileDone,
+    connect(m_port, &OMVSerialThread::readProfileDone,
             this, [this] (bool timeout, const QList<profile_record_t> &records) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_PROFILE_DATA_CPL);
@@ -224,7 +224,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::setProfileModeDone,
+    connect(m_port, &OMVSerialThread::setProfileModeDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SET_PROFILE_MODE_CPL);
@@ -232,7 +232,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::setEventCounterDone,
+    connect(m_port, &OMVSerialThread::setEventCounterDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_SET_EVENT_COUNTER_CPL);
@@ -240,7 +240,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::profileResetDone,
+    connect(m_port, &OMVSerialThread::profileResetDone,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_PROFILE_RESET_CPL);
@@ -248,7 +248,7 @@ void OpenMVPluginIO::connectV2Results()
                 if (m_completionQueue.isEmpty()) emit queueEmpty();
             });
 
-    connect(m_port, &OpenMVPluginSerialPort::closeResponse,
+    connect(m_port, &OMVSerialThread::closeResponse,
             this, [this] (bool timeout) {
                 if (timeout) m_timeout = true;
                 m_completionQueue.removeOne(V2_CLOSE_CPL);
@@ -265,5 +265,5 @@ void OpenMVPluginIO::connectV2Results()
             });
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * Private to OpenMVPluginIO's source files: the completion codes. Every command OpenMVPluginIO
+ * Private to OMVSession's source files: the completion codes. Every command OMVSession
  * sends queues one, and the reply is handled by whichever is at the head of the queue.
  */
 
@@ -10,8 +10,8 @@
 
 #define MTU_DEFAULT_SIZE (1024 * 1024 * 1024)
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 enum
 {
@@ -96,5 +96,5 @@ enum
     V2_CLOSE_CPL,
 };
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

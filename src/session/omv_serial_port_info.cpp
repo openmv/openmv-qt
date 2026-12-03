@@ -7,8 +7,8 @@
 
 #include "omv_serial_port_info.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 // The Linux hooks (see the header). Function-local statics: safe to set from a static initializer.
 static QMutex *&busyMutex()
@@ -17,19 +17,19 @@ static QMutex *&busyMutex()
     return mutex;
 }
 
-static MyQSerialPortInfo::LsusbFunction &lsusbFunction()
+static OMVSerialPortInfo::LsusbFunction &lsusbFunction()
 {
-    static MyQSerialPortInfo::LsusbFunction function;
+    static OMVSerialPortInfo::LsusbFunction function;
     return function;
 }
 
-void MyQSerialPortInfo::setLinuxHooks(QMutex *busy, const LsusbFunction &lsusb)
+void OMVSerialPortInfo::setLinuxHooks(QMutex *busy, const LsusbFunction &lsusb)
 {
     busyMutex() = busy;
     lsusbFunction() = lsusb;
 }
 
-MyQSerialPortInfo::MyQSerialPortInfo()
+OMVSerialPortInfo::OMVSerialPortInfo()
 {
     m_info = QSerialPortInfo();
     m_isNull = m_info.isNull();
@@ -43,7 +43,7 @@ MyQSerialPortInfo::MyQSerialPortInfo()
     m_vendorIdentifier = m_info.vendorIdentifier();
 }
 
-MyQSerialPortInfo::MyQSerialPortInfo(const QSerialPortInfo &info)
+OMVSerialPortInfo::OMVSerialPortInfo(const QSerialPortInfo &info)
 {
     m_info = info;
     m_isNull = info.isNull();
@@ -122,5 +122,5 @@ MyQSerialPortInfo::MyQSerialPortInfo(const QSerialPortInfo &info)
 #endif
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

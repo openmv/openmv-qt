@@ -21,14 +21,14 @@
 #endif
 #include "omv_serial_thread_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 // V2 protocol
 //
 // Serial thread implements the transport and transaction layer of the protocol.
 
-void OpenMVPluginSerialPort_private::getMemoryStats() {
+void OMVSerialThreadWorker::getMemoryStats() {
     if (!m_camera || !m_camera->isConnected()) {
         emit memoryStats(true, false, QVariantList());
         return;
@@ -47,7 +47,7 @@ void OpenMVPluginSerialPort_private::getMemoryStats() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getSystemInfo() {
+void OMVSerialThreadWorker::getSystemInfo() {
     if (!m_camera || !m_camera->isConnected()) {
         emit systemInfo(true, false, QVariantMap());
         return;
@@ -70,7 +70,7 @@ void OpenMVPluginSerialPort_private::getSystemInfo() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getProtocolStats() {
+void OMVSerialThreadWorker::getProtocolStats() {
     if (!m_camera || !m_camera->isConnected()) {
         emit protocolStats(true, false, QVariantMap(), QVariantMap(), QVariantList());
         return;
@@ -86,7 +86,7 @@ void OpenMVPluginSerialPort_private::getProtocolStats() {
     }
 }
 
-void OpenMVPluginSerialPort_private::readChannels() {
+void OMVSerialThreadWorker::readChannels() {
     if (!m_camera || !m_camera->isConnected()) {
         emit channelsData(true, false, QVariantList());
         return;
@@ -101,7 +101,7 @@ void OpenMVPluginSerialPort_private::readChannels() {
     }
 }
 
-void OpenMVPluginSerialPort_private::writeChannel(const QString &name, const QByteArray &data) {
+void OMVSerialThreadWorker::writeChannel(const QString &name, const QByteArray &data) {
     if (!m_camera || !m_camera->isConnected()) {
         emit writeChannelDone(true);
         return;
@@ -117,7 +117,7 @@ void OpenMVPluginSerialPort_private::writeChannel(const QString &name, const QBy
     }
 }
 
-void OpenMVPluginSerialPort_private::getFirmwareVersion() {
+void OMVSerialThreadWorker::getFirmwareVersion() {
     if (!m_camera) {
         emit firmwareVersion(true, 0, 0, 0);
         return;
@@ -143,7 +143,7 @@ void OpenMVPluginSerialPort_private::getFirmwareVersion() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getJPEGPreferred() {
+void OMVSerialThreadWorker::getJPEGPreferred() {
     if (!m_camera || !m_camera->isConnected()) {
         emit jpegPreferred(true, bool());
         return;
@@ -161,7 +161,7 @@ void OpenMVPluginSerialPort_private::getJPEGPreferred() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getFrameReady() {
+void OMVSerialThreadWorker::getFrameReady() {
     if (!m_camera || !m_camera->isConnected()) {
         emit frameReady(false);
         return;
@@ -176,7 +176,7 @@ void OpenMVPluginSerialPort_private::getFrameReady() {
     }
 }
 
-void OpenMVPluginSerialPort_private::frameDump() {
+void OMVSerialThreadWorker::frameDump() {
     if (!m_camera || !m_camera->isConnected()) {
         emit frameBufferData(true, QPixmap());
         return;
@@ -200,7 +200,7 @@ void OpenMVPluginSerialPort_private::frameDump() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getArchString() {
+void OMVSerialThreadWorker::getArchString() {
     if (!m_camera || !m_camera->isConnected()) {
         emit archString(true, QString());
         return;
@@ -263,7 +263,7 @@ void OpenMVPluginSerialPort_private::getArchString() {
     }
 }
 
-void OpenMVPluginSerialPort_private::scriptExec(const QByteArray &data) {
+void OMVSerialThreadWorker::scriptExec(const QByteArray &data) {
     if (!m_camera || !m_camera->isConnected()) {
         emit scriptExecDone(true);
         return;
@@ -283,7 +283,7 @@ void OpenMVPluginSerialPort_private::scriptExec(const QByteArray &data) {
     }
 }
 
-void OpenMVPluginSerialPort_private::scriptStop() {
+void OMVSerialThreadWorker::scriptStop() {
     if (!m_camera || !m_camera->isConnected()) {
         emit scriptStopDone(true);
         return;
@@ -305,7 +305,7 @@ void OpenMVPluginSerialPort_private::scriptStop() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getScriptRunning() {
+void OMVSerialThreadWorker::getScriptRunning() {
     if (!m_camera || !m_camera->isConnected()) {
         emit scriptRunning(true, false);
         return;
@@ -320,7 +320,7 @@ void OpenMVPluginSerialPort_private::getScriptRunning() {
     }
 }
 
-void OpenMVPluginSerialPort_private::sysReset(bool enterBootloader) {
+void OMVSerialThreadWorker::sysReset(bool enterBootloader) {
     if (!m_camera || !m_camera->isConnected()) {
         emit sysResetDone(true);
         return;
@@ -341,7 +341,7 @@ void OpenMVPluginSerialPort_private::sysReset(bool enterBootloader) {
     }
 }
 
-void OpenMVPluginSerialPort_private::setStreamSource(uint chipId) {
+void OMVSerialThreadWorker::setStreamSource(uint chipId) {
     if (!m_camera || !m_camera->isConnected()) {
         emit setStreamSourceDone(true);
         return;
@@ -357,7 +357,7 @@ void OpenMVPluginSerialPort_private::setStreamSource(uint chipId) {
     }
 }
 
-void OpenMVPluginSerialPort_private::fbEnable(bool enable) {
+void OMVSerialThreadWorker::fbEnable(bool enable) {
     if (!m_camera || !m_camera->isConnected()) {
         emit fbEnableDone(true);
         return;
@@ -373,7 +373,7 @@ void OpenMVPluginSerialPort_private::fbEnable(bool enable) {
     }
 }
 
-void OpenMVPluginSerialPort_private::jpegEnable(bool enable) {
+void OMVSerialThreadWorker::jpegEnable(bool enable) {
     if (!m_camera || !m_camera->isConnected()) {
         emit jpegEnableDone(true);
         return;
@@ -389,7 +389,7 @@ void OpenMVPluginSerialPort_private::jpegEnable(bool enable) {
     }
 }
 
-void OpenMVPluginSerialPort_private::getTxBuffer() {
+void OMVSerialThreadWorker::getTxBuffer() {
     if (!m_camera || !m_camera->isConnected()) {
         emit printData(true, QByteArray());
         return;
@@ -405,7 +405,7 @@ void OpenMVPluginSerialPort_private::getTxBuffer() {
     }
 }
 
-void OpenMVPluginSerialPort_private::sensorId() {
+void OMVSerialThreadWorker::sensorId() {
     if (!m_camera || !m_camera->isConnected()) {
         emit sensorIdDone(true, QList<int>());
         return;
@@ -426,7 +426,7 @@ void OpenMVPluginSerialPort_private::sensorId() {
     }
 }
 
-void OpenMVPluginSerialPort_private::getState() {
+void OMVSerialThreadWorker::getState() {
     if (!m_camera || !m_camera->isConnected()) {
         emit getStateDone(true, false, false, false, QByteArray(), QPixmap());
         return;
@@ -460,7 +460,7 @@ void OpenMVPluginSerialPort_private::getState() {
     }
 }
 
-void OpenMVPluginSerialPort_private::readProfile() {
+void OMVSerialThreadWorker::readProfile() {
     if (!m_camera || !m_camera->isConnected()) {
         emit readProfileDone(true, QList<profile_record_t>());
         return;
@@ -494,7 +494,7 @@ void OpenMVPluginSerialPort_private::readProfile() {
     }
 }
 
-void OpenMVPluginSerialPort_private::setProfileMode(int mode) {
+void OMVSerialThreadWorker::setProfileMode(int mode) {
     if (!m_camera || !m_camera->isConnected()) {
         emit setProfileModeDone(true);
         return;
@@ -510,7 +510,7 @@ void OpenMVPluginSerialPort_private::setProfileMode(int mode) {
     }
 }
 
-void OpenMVPluginSerialPort_private::setEventCounter(int event_num, int event_type) {
+void OMVSerialThreadWorker::setEventCounter(int event_num, int event_type) {
     if (!m_camera || !m_camera->isConnected()) {
         emit setEventCounterDone(true);
         return;
@@ -526,7 +526,7 @@ void OpenMVPluginSerialPort_private::setEventCounter(int event_num, int event_ty
     }
 }
 
-void OpenMVPluginSerialPort_private::profileReset() {
+void OMVSerialThreadWorker::profileReset() {
     if (!m_camera || !m_camera->isConnected()) {
         emit profileResetDone(true);
         return;
@@ -542,5 +542,5 @@ void OpenMVPluginSerialPort_private::profileReset() {
     }
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

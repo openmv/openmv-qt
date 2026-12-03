@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO's handling of a command that got no reply: what each command reports when it
+ * OMVSession's handling of a command that got no reply: what each command reports when it
  * fails, by completion code.
  */
 
@@ -12,11 +12,11 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 // A command got no reply: answer it, and every command queued behind it, as failed.
-void OpenMVPluginIO::commandTimedOut()
+void OMVSession::commandTimedOut()
 {
     forever
     {
@@ -363,5 +363,5 @@ void OpenMVPluginIO::commandTimedOut()
     m_timeout = true;
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

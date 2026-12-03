@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO's commands for the old (v1) serial bootloader: start, reset, query, and
+ * OMVSession's commands for the old (v1) serial bootloader: start, reset, query, and
  * erasing and writing the internal and QSPI flash.
  */
 
@@ -12,10 +12,10 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-void OpenMVPluginIO::bootloaderStart()
+void OMVSession::bootloaderStart()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {gotBootloaderStart(false, int());});
@@ -24,7 +24,7 @@ void OpenMVPluginIO::bootloaderStart()
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_START);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         BOOTLDR_START_RESPONSE_LEN,
                                                         BOOTLDR_START_START_DELAY,
                                                         BOOTLDR_START_END_DELAY,
@@ -33,7 +33,7 @@ void OpenMVPluginIO::bootloaderStart()
     command();
 }
 
-void OpenMVPluginIO::bootloaderReset()
+void OMVSession::bootloaderReset()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderResetDone(false);});
@@ -42,7 +42,7 @@ void OpenMVPluginIO::bootloaderReset()
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_RESET);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         BOOTLDR_RESET_START_DELAY,
                                                         BOOTLDR_RESET_END_DELAY,
@@ -51,7 +51,7 @@ void OpenMVPluginIO::bootloaderReset()
     command();
 }
 
-void OpenMVPluginIO::flashErase(int sector)
+void OMVSession::flashErase(int sector)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {flashEraseDone(false);});
@@ -67,7 +67,7 @@ void OpenMVPluginIO::flashErase(int sector)
         buffer.append(QByteArray((m_bootloaderHS ? HS_CHUNK_SIZE : FS_CHUNK_SIZE) - 4, 0)); // padding
         // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
         serializeLong(buffer, __BOOTLDR_QUERY);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             BOOTLDR_QUERY_RESPONSE_LEN,
                                                             BOOTLDR_ERASE_START_DELAY,
                                                             BOOTLDR_ERASE_END_DELAY,
@@ -75,7 +75,7 @@ void OpenMVPluginIO::flashErase(int sector)
     }
     else
     {
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             BOOTLDR_ERASE_START_DELAY,
                                                             BOOTLDR_ERASE_END_DELAY));
@@ -85,7 +85,7 @@ void OpenMVPluginIO::flashErase(int sector)
     command();
 }
 
-void OpenMVPluginIO::flashWrite(const QByteArray &data)
+void OMVSession::flashWrite(const QByteArray &data)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {flashWriteDone(false);});
@@ -102,7 +102,7 @@ void OpenMVPluginIO::flashWrite(const QByteArray &data)
         {
             // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
             serializeLong(buffer, __BOOTLDR_QUERY);
-            m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+            m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 BOOTLDR_QUERY_RESPONSE_LEN,
                                                                 BOOTLDR_WRITE_START_DELAY,
                                                                 BOOTLDR_WRITE_END_DELAY,
@@ -110,7 +110,7 @@ void OpenMVPluginIO::flashWrite(const QByteArray &data)
         }
         else
         {
-            m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+            m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 int(),
                                                                 BOOTLDR_WRITE_START_DELAY,
                                                                 BOOTLDR_WRITE_END_DELAY,
@@ -119,7 +119,7 @@ void OpenMVPluginIO::flashWrite(const QByteArray &data)
     }
     else
     {
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             BOOTLDR_WRITE_START_DELAY,
                                                             BOOTLDR_WRITE_END_DELAY));
@@ -129,7 +129,7 @@ void OpenMVPluginIO::flashWrite(const QByteArray &data)
     command();
 }
 
-void OpenMVPluginIO::bootloaderQuery()
+void OMVSession::bootloaderQuery()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderQueryDone(int(), int(), int());});
@@ -138,7 +138,7 @@ void OpenMVPluginIO::bootloaderQuery()
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_QUERY);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         BOOTLDR_QUERY_RESPONSE_LEN,
                                                         BOOTLDR_QUERY_START_DELAY,
                                                         BOOTLDR_QUERY_END_DELAY,
@@ -147,7 +147,7 @@ void OpenMVPluginIO::bootloaderQuery()
     command();
 }
 
-void OpenMVPluginIO::bootloaderQSPIFErase(int sector)
+void OMVSession::bootloaderQSPIFErase(int sector)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderQSPIFEraseDone(false);});
@@ -163,7 +163,7 @@ void OpenMVPluginIO::bootloaderQSPIFErase(int sector)
         buffer.append(QByteArray((m_bootloaderHS ? HS_CHUNK_SIZE : FS_CHUNK_SIZE) - 4, 0)); // padding
         // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
         serializeLong(buffer, __BOOTLDR_QUERY);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             BOOTLDR_QUERY_RESPONSE_LEN,
                                                             BOOTLDR_QSPIF_ERASE_START_DELAY,
                                                             BOOTLDR_QSPIF_ERASE_END_DELAY,
@@ -171,7 +171,7 @@ void OpenMVPluginIO::bootloaderQSPIFErase(int sector)
     }
     else
     {
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             BOOTLDR_QSPIF_ERASE_START_DELAY,
                                                             BOOTLDR_QSPIF_ERASE_END_DELAY));
@@ -181,7 +181,7 @@ void OpenMVPluginIO::bootloaderQSPIFErase(int sector)
     command();
 }
 
-void OpenMVPluginIO::bootloaderQSPIFWrite(const QByteArray &data)
+void OMVSession::bootloaderQSPIFWrite(const QByteArray &data)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderQSPIFWriteDone(false);});
@@ -198,7 +198,7 @@ void OpenMVPluginIO::bootloaderQSPIFWrite(const QByteArray &data)
         {
             // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
             serializeLong(buffer, __BOOTLDR_QUERY);
-            m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+            m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 BOOTLDR_QUERY_RESPONSE_LEN,
                                                                 BOOTLDR_QSPIF_WRITE_START_DELAY,
                                                                 BOOTLDR_QSPIF_WRITE_END_DELAY,
@@ -206,7 +206,7 @@ void OpenMVPluginIO::bootloaderQSPIFWrite(const QByteArray &data)
         }
         else
         {
-            m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+            m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 int(),
                                                                 BOOTLDR_QSPIF_WRITE_START_DELAY,
                                                                 BOOTLDR_QSPIF_WRITE_END_DELAY,
@@ -215,7 +215,7 @@ void OpenMVPluginIO::bootloaderQSPIFWrite(const QByteArray &data)
     }
     else
     {
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             BOOTLDR_QSPIF_WRITE_START_DELAY,
                                                             BOOTLDR_QSPIF_WRITE_END_DELAY));
@@ -225,7 +225,7 @@ void OpenMVPluginIO::bootloaderQSPIFWrite(const QByteArray &data)
     command();
 }
 
-void OpenMVPluginIO::bootloaderQSPIFLayout()
+void OMVSession::bootloaderQSPIFLayout()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderQSPIFLayoutDone(int(), int(), int());});
@@ -234,7 +234,7 @@ void OpenMVPluginIO::bootloaderQSPIFLayout()
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_QSPIF_LAYOUT);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         BOOTLDR_QSPIF_LAYOUT_RESPONSE_LEN,
                                                         BOOTLDR_QSPIF_LAYOUT_START_DELAY,
                                                         BOOTLDR_QSPIF_LAYOUT_END_DELAY,
@@ -243,7 +243,7 @@ void OpenMVPluginIO::bootloaderQSPIFLayout()
     command();
 }
 
-void OpenMVPluginIO::bootloaderQSPIFMemtest()
+void OMVSession::bootloaderQSPIFMemtest()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {bootloaderQSPIFMemtestDone(false);});
@@ -252,7 +252,7 @@ void OpenMVPluginIO::bootloaderQSPIFMemtest()
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_QSPIF_MEMTEST);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         BOOTLDR_QSPIF_MEMTEST_RESPONSE_LEN,
                                                         BOOTLDR_QSPIF_MEMTEST_START_DELAY,
                                                         BOOTLDR_QSPIF_MEMTEST_END_DELAY,
@@ -263,28 +263,28 @@ void OpenMVPluginIO::bootloaderQSPIFMemtest()
 
 // The replies to these commands, by completion code (called from commandSucceeded()).
 
-void OpenMVPluginIO::doBootldrStartCpl(QByteArray &data)
+void OMVSession::doBootldrStartCpl(QByteArray &data)
 {
     int result = deserializeLong(data);
     emit gotBootloaderStart((result == V1_BOOTLDR) || (result == V2_BOOTLDR) || (result == V3_BOOTLDR), result);
 }
 
-void OpenMVPluginIO::doBootldrResetCpl()
+void OMVSession::doBootldrResetCpl()
 {
     emit bootloaderResetDone(true);
 }
 
-void OpenMVPluginIO::doBootldrEraseCpl()
+void OMVSession::doBootldrEraseCpl()
 {
     emit flashEraseDone(true);
 }
 
-void OpenMVPluginIO::doBootldrWriteCpl()
+void OMVSession::doBootldrWriteCpl()
 {
     emit flashWriteDone(true);
 }
 
-void OpenMVPluginIO::doBootldrQueryCpl(QByteArray &data)
+void OMVSession::doBootldrQueryCpl(QByteArray &data)
 {
     // The optimizer will mess up the order if executed in emit.
     int all_start = deserializeLong(data);
@@ -293,17 +293,17 @@ void OpenMVPluginIO::doBootldrQueryCpl(QByteArray &data)
     emit bootloaderQueryDone(all_start, start, last);
 }
 
-void OpenMVPluginIO::doBootldrQspifEraseCpl()
+void OMVSession::doBootldrQspifEraseCpl()
 {
     emit bootloaderQSPIFEraseDone(true);
 }
 
-void OpenMVPluginIO::doBootldrQspifWriteCpl()
+void OMVSession::doBootldrQspifWriteCpl()
 {
     emit bootloaderQSPIFWriteDone(true);
 }
 
-void OpenMVPluginIO::doBootldrQspifLayoutCpl(QByteArray &data)
+void OMVSession::doBootldrQspifLayoutCpl(QByteArray &data)
 {
     // The optimizer will mess up the order if executed in emit.
     int start_block = deserializeLong(data);
@@ -312,11 +312,11 @@ void OpenMVPluginIO::doBootldrQspifLayoutCpl(QByteArray &data)
     emit bootloaderQSPIFLayoutDone(start_block, max_block, block_size_in_bytes);
 }
 
-void OpenMVPluginIO::doBootldrQspifMemtestCpl(QByteArray &data)
+void OMVSession::doBootldrQspifMemtestCpl(QByteArray &data)
 {
     bool result = deserializeLong(data);
     emit bootloaderQSPIFMemtestDone(result);
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

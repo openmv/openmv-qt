@@ -17,8 +17,8 @@
 #define OLD_IS_GS(bpp)                  ((bpp) == 1)
 #define OLD_IS_BINARY(bpp)              ((bpp) == 0)
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 typedef enum {
     PIXFORMAT_ID_BINARY     = 1,
@@ -117,5 +117,5 @@ typedef enum {
 int getImageSize(int w, int h, int bpp, bool newPixformat, int pixformat);
 QPixmap getImageFromData(QByteArray data, int w, int h, int bpp, bool rgb565ByteReversed, bool newPixformat, int pixformat);
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

@@ -18,8 +18,8 @@
 #endif
 #include "omv_serial_thread_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 void serializeByte(QByteArray &buffer, int value) // LittleEndian
 {
@@ -60,5 +60,5 @@ int deserializeLong(QByteArray &buffer) // LittleEndian
     return r;
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

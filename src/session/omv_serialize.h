@@ -9,8 +9,8 @@
 
 #include <QtCore/QByteArray>
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 void serializeByte(QByteArray &buffer, int value); // LittleEndian
 void serializeWord(QByteArray &buffer, int value); // LittleEndian
@@ -20,5 +20,5 @@ int deserializeByte(QByteArray &buffer); // LittleEndian
 int deserializeWord(QByteArray &buffer); // LittleEndian
 int deserializeLong(QByteArray &buffer); // LittleEndian
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO's command slots: for v2, forward to the serial thread; for v1, build the
+ * OMVSession's command slots: for v2, forward to the serial thread; for v1, build the
  * command and queue it.
  */
 
@@ -12,10 +12,10 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-void OpenMVPluginIO::readChannels()
+void OMVSession::readChannels()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_READ_CHANNELS_CPL);
@@ -29,7 +29,7 @@ void OpenMVPluginIO::readChannels()
     });
 }
 
-void OpenMVPluginIO::writeChannel(const QString &name, const QByteArray &data)
+void OMVSession::writeChannel(const QString &name, const QByteArray &data)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_WRITE_CHANNEL_CPL);
@@ -44,7 +44,7 @@ void OpenMVPluginIO::writeChannel(const QString &name, const QByteArray &data)
     });
 }
 
-void OpenMVPluginIO::getFirmwareVersion()
+void OMVSession::getFirmwareVersion()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_FIRMWARE_VERSION_CPL);
@@ -56,7 +56,7 @@ void OpenMVPluginIO::getFirmwareVersion()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_FW_VERSION);
     serializeLong(buffer, FW_VERSION_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         FW_VERSION_RESPONSE_LEN,
                                                         FW_VERSION_START_DELAY,
                                                         FW_VERSION_END_DELAY,
@@ -65,7 +65,7 @@ void OpenMVPluginIO::getFirmwareVersion()
     command();
 }
 
-void OpenMVPluginIO::getJPEGPreferred()
+void OMVSession::getJPEGPreferred()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_JPEG_PREFERRED_CPL);
@@ -76,7 +76,7 @@ void OpenMVPluginIO::getJPEGPreferred()
     QTimer::singleShot(0, this, [this] {jpegPreferred(true);});
 }
 
-void OpenMVPluginIO::getMemoryStats()
+void OMVSession::getMemoryStats()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_MEMORY_STATS_CPL);
@@ -90,7 +90,7 @@ void OpenMVPluginIO::getMemoryStats()
     });
 }
 
-void OpenMVPluginIO::getSystemInfo()
+void OMVSession::getSystemInfo()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SYSTEM_INFO_CPL);
@@ -111,7 +111,7 @@ void OpenMVPluginIO::getSystemInfo()
     });
 }
 
-void OpenMVPluginIO::getProtocolStats()
+void OMVSession::getProtocolStats()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_PROTOCOL_STATS_CPL);
@@ -133,7 +133,7 @@ void OpenMVPluginIO::getProtocolStats()
     });
 }
 
-void OpenMVPluginIO::frameSizeDump()
+void OMVSession::frameSizeDump()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_FRAME_BUFFER_DATA_CPL);
@@ -145,7 +145,7 @@ void OpenMVPluginIO::frameSizeDump()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_FRAME_SIZE);
     serializeLong(buffer, FRAME_SIZE_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         FRAME_SIZE_RESPONSE_LEN,
                                                         FRAME_SIZE_START_DELAY,
                                                         FRAME_SIZE_END_DELAY));
@@ -153,7 +153,7 @@ void OpenMVPluginIO::frameSizeDump()
     command();
 }
 
-void OpenMVPluginIO::getArchString()
+void OMVSession::getArchString()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_ARCH_STRING_CPL);
@@ -165,7 +165,7 @@ void OpenMVPluginIO::getArchString()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_ARCH_STR);
     serializeLong(buffer, ARCH_STR_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         ARCH_STR_RESPONSE_LEN,
                                                         ARCH_STR_START_DELAY,
                                                         ARCH_STR_END_DELAY));
@@ -173,14 +173,14 @@ void OpenMVPluginIO::getArchString()
     command();
 }
 
-void OpenMVPluginIO::learnMTU()
+void OMVSession::learnMTU()
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {learnedMTU(true);});
         return;
     }
 
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(QByteArray(),
+    m_postedQueue.enqueue(OMVV1Command(QByteArray(),
                                                         sizeof(int),
                                                         LEARN_MTU_START_DELAY,
                                                         LEARN_MTU_END_DELAY));
@@ -188,7 +188,7 @@ void OpenMVPluginIO::learnMTU()
     command();
 }
 
-void OpenMVPluginIO::scriptExec(const QByteArray &data)
+void OMVSession::scriptExec(const QByteArray &data)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SCRIPT_EXEC_CPL);
@@ -200,13 +200,13 @@ void OpenMVPluginIO::scriptExec(const QByteArray &data)
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SCRIPT_EXEC);
     serializeLong(buffer, script.size());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SCRIPT_EXEC_START_DELAY,
                                                         SCRIPT_EXEC_END_DELAY));
     m_completionQueue.enqueue(USBDBG_SCRIPT_EXEC_CPL_0);
     command();
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(script,
+    m_postedQueue.enqueue(OMVV1Command(script,
                                                         int(),
                                                         SCRIPT_EXEC_2_START_DELAY,
                                                         SCRIPT_EXEC_2_END_DELAY));
@@ -214,7 +214,7 @@ void OpenMVPluginIO::scriptExec(const QByteArray &data)
     command();
 }
 
-void OpenMVPluginIO::scriptStop()
+void OMVSession::scriptStop()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SCRIPT_STOP_CPL);
@@ -226,7 +226,7 @@ void OpenMVPluginIO::scriptStop()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SCRIPT_STOP);
     serializeLong(buffer, int());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SCRIPT_STOP_START_DELAY,
                                                         SCRIPT_STOP_END_DELAY));
@@ -234,7 +234,7 @@ void OpenMVPluginIO::scriptStop()
     command();
 }
 
-void OpenMVPluginIO::getScriptRunning()
+void OMVSession::getScriptRunning()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SCRIPT_RUNNING_CPL);
@@ -246,7 +246,7 @@ void OpenMVPluginIO::getScriptRunning()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SCRIPT_RUNNING);
     serializeLong(buffer, SCRIPT_RUNNING_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         SCRIPT_RUNNING_RESPONSE_LEN,
                                                         SCRIPT_RUNNING_START_DELAY,
                                                         SCRIPT_RUNNING_END_DELAY));
@@ -254,7 +254,7 @@ void OpenMVPluginIO::getScriptRunning()
     command();
 }
 
-void OpenMVPluginIO::templateSave(int x, int y, int w, int h, const QByteArray &path)
+void OMVSession::templateSave(int x, int y, int w, int h, const QByteArray &path)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {templateSaveDone();});
@@ -265,7 +265,7 @@ void OpenMVPluginIO::templateSave(int x, int y, int w, int h, const QByteArray &
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_TEMPLATE_SAVE);
     serializeLong(buffer, 2 + 2 + 2 + 2 + path.size());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         TEMPLATE_SAVE_START_DELAY,
                                                         TEMPLATE_SAVE_END_DELAY));
@@ -276,7 +276,7 @@ void OpenMVPluginIO::templateSave(int x, int y, int w, int h, const QByteArray &
     serializeWord(buffer, y);
     serializeWord(buffer, w);
     serializeWord(buffer, h);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer + path,
+    m_postedQueue.enqueue(OMVV1Command(buffer + path,
                                                         int(),
                                                         TEMPLATE_SAVE_2_START_DELAY,
                                                         TEMPLATE_SAVE_2_END_DELAY));
@@ -284,7 +284,7 @@ void OpenMVPluginIO::templateSave(int x, int y, int w, int h, const QByteArray &
     command();
 }
 
-void OpenMVPluginIO::descriptorSave(int x, int y, int w, int h, const QByteArray &path)
+void OMVSession::descriptorSave(int x, int y, int w, int h, const QByteArray &path)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {descriptorSaveDone();});
@@ -295,7 +295,7 @@ void OpenMVPluginIO::descriptorSave(int x, int y, int w, int h, const QByteArray
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_DESCRIPTOR_SAVE);
     serializeLong(buffer, 2 + 2 + 2 + 2 + path.size());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         DESCRIPTOR_SAVE_START_DELAY,
                                                         DESCRIPTOR_SAVE_END_DELAY));
@@ -306,7 +306,7 @@ void OpenMVPluginIO::descriptorSave(int x, int y, int w, int h, const QByteArray
     serializeWord(buffer, y);
     serializeWord(buffer, w);
     serializeWord(buffer, h);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer + path,
+    m_postedQueue.enqueue(OMVV1Command(buffer + path,
                                                         int(),
                                                         DESCRIPTOR_SAVE_2_START_DELAY,
                                                         DESCRIPTOR_SAVE_2_END_DELAY));
@@ -314,7 +314,7 @@ void OpenMVPluginIO::descriptorSave(int x, int y, int w, int h, const QByteArray
     command();
 }
 
-void OpenMVPluginIO::getAttribute(int attr)
+void OMVSession::getAttribute(int attr)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {attribute(int());});
@@ -328,7 +328,7 @@ void OpenMVPluginIO::getAttribute(int attr)
         serializeByte(buffer, __USBDBG_ATTR_READ);
         serializeLong(buffer, ATTR_READ_RESPONSE_LEN);
         serializeWord(buffer, attr);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             ATTR_READ_RESPONSE_LEN,
                                                             ATTR_READ_START_DELAY,
                                                             ATTR_READ_END_DELAY));
@@ -341,7 +341,7 @@ void OpenMVPluginIO::getAttribute(int attr)
         serializeByte(buffer, __USBDBG_CMD);
         serializeByte(buffer, __USBDBG_ATTR_READ_2);
         serializeLong(buffer, ATTR_READ_2_PAYLOAD_LEN);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             ATTR_READ_0_START_DELAY,
                                                             ATTR_READ_0_END_DELAY));
@@ -349,7 +349,7 @@ void OpenMVPluginIO::getAttribute(int attr)
         command();
         buffer.clear();
         serializeLong(buffer, attr);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             ATTR_READ_2_REPONSE_LEN,
                                                             ATTR_READ_1_START_DELAY,
                                                             ATTR_READ_1_END_DELAY));
@@ -358,7 +358,7 @@ void OpenMVPluginIO::getAttribute(int attr)
     }
 }
 
-void OpenMVPluginIO::setAttribute(int attr, int value)
+void OMVSession::setAttribute(int attr, int value)
 {
     if (m_v2ProtocolEnabled) {
         QTimer::singleShot(0, this, [this] {setAttrributeDone();});
@@ -373,7 +373,7 @@ void OpenMVPluginIO::setAttribute(int attr, int value)
         serializeLong(buffer, int());
         serializeWord(buffer, attr);
         serializeWord(buffer, value);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             ATTR_WRITE_START_DELAY,
                                                             ATTR_WRITE_END_DELAY));
@@ -386,7 +386,7 @@ void OpenMVPluginIO::setAttribute(int attr, int value)
         serializeByte(buffer, __USBDBG_CMD);
         serializeByte(buffer, __USBDBG_ATTR_WRITE);
         serializeLong(buffer, ATTR_WRITE_PAYLOAD_LEN);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             ATTR_WRITE_0_START_DELAY,
                                                             ATTR_WRITE_0_END_DELAY));
@@ -395,7 +395,7 @@ void OpenMVPluginIO::setAttribute(int attr, int value)
         buffer.clear();
         serializeLong(buffer, attr);
         serializeLong(buffer, value);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             ATTR_WRITE_1_START_DELAY,
                                                             ATTR_WRITE_1_END_DELAY));
@@ -404,7 +404,7 @@ void OpenMVPluginIO::setAttribute(int attr, int value)
     }
 }
 
-void OpenMVPluginIO::sysReset(bool enterBootloader)
+void OMVSession::sysReset(bool enterBootloader)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SYSTEM_RESET_CPL);
@@ -416,7 +416,7 @@ void OpenMVPluginIO::sysReset(bool enterBootloader)
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, enterBootloader ? __USBDBG_SYS_RESET_TO_BL : __USBDBG_SYS_RESET);
     serializeLong(buffer, int());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         enterBootloader ? SYS_RESET_TO_BL_START_DELAY : SYS_RESET_START_DELAY,
                                                         enterBootloader ? SYS_RESET_TO_BL_END_DELAY : SYS_RESET_END_DELAY));
@@ -424,7 +424,7 @@ void OpenMVPluginIO::sysReset(bool enterBootloader)
     command();
 }
 
-void OpenMVPluginIO::setStreamSource(uint chipId)
+void OMVSession::setStreamSource(uint chipId)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_STREAM_SOURCE_CPL);
@@ -439,7 +439,7 @@ void OpenMVPluginIO::setStreamSource(uint chipId)
     });
 }
 
-void OpenMVPluginIO::fbEnable(bool enabled)
+void OMVSession::fbEnable(bool enabled)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_FRAME_BUFFER_ENABLE_CPL);
@@ -454,7 +454,7 @@ void OpenMVPluginIO::fbEnable(bool enabled)
         serializeByte(buffer, __USBDBG_FB_ENABLE);
         serializeLong(buffer, int());
         serializeWord(buffer, enabled ? true : false);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             FB_ENABLE_START_DELAY,
                                                             FB_ENABLE_END_DELAY));
@@ -467,7 +467,7 @@ void OpenMVPluginIO::fbEnable(bool enabled)
         serializeByte(buffer, __USBDBG_CMD);
         serializeByte(buffer, __USBDBG_FB_ENABLE);
         serializeLong(buffer, FB_ENABLE_PAYLOAD_LEN);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             FB_ENABLE_0_START_DELAY,
                                                             FB_ENABLE_0_END_DELAY));
@@ -475,7 +475,7 @@ void OpenMVPluginIO::fbEnable(bool enabled)
         command();
         buffer.clear();
         serializeLong(buffer, enabled ? true : false);
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             FB_ENABLE_1_START_DELAY,
                                                             FB_ENABLE_1_END_DELAY));
@@ -484,7 +484,7 @@ void OpenMVPluginIO::fbEnable(bool enabled)
     }
 }
 
-void OpenMVPluginIO::jpegEnable(bool enabled)
+void OMVSession::jpegEnable(bool enabled)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_JPEG_ENABLE_CPL);
@@ -501,7 +501,7 @@ void OpenMVPluginIO::jpegEnable(bool enabled)
 //        serializeByte(buffer, __USBDBG_JPEG_ENABLE);
 //        serializeLong(buffer, int());
 //        serializeWord(buffer, enabled ? true : false);
-//        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+//        m_postedQueue.enqueue(OMVV1Command(buffer,
 //                                                            int(),
 //                                                            JPEG_ENABLE_START_DELAY,
 //                                                            JPEG_ENABLE_END_DELAY));
@@ -514,7 +514,7 @@ void OpenMVPluginIO::jpegEnable(bool enabled)
 //        serializeByte(buffer, __USBDBG_CMD);
 //        serializeByte(buffer, __USBDBG_JPEG_ENABLE);
 //        serializeLong(buffer, JPEG_ENABLE_PAYLOAD_LEN);
-//        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+//        m_postedQueue.enqueue(OMVV1Command(buffer,
 //                                                            int(),
 //                                                            JPEG_ENABLE_0_START_DELAY,
 //                                                            JPEG_ENABLE_0_END_DELAY));
@@ -522,7 +522,7 @@ void OpenMVPluginIO::jpegEnable(bool enabled)
 //        command();
 //        buffer.clear();
 //        serializeLong(buffer, enabled ? true : false);
-//        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+//        m_postedQueue.enqueue(OMVV1Command(buffer,
 //                                                            int(),
 //                                                            JPEG_ENABLE_1_START_DELAY,
 //                                                            JPEG_ENABLE_1_END_DELAY));
@@ -531,7 +531,7 @@ void OpenMVPluginIO::jpegEnable(bool enabled)
 //    }
 }
 
-void OpenMVPluginIO::getTxBuffer()
+void OMVSession::getTxBuffer()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_PRINT_DATA_CPL);
@@ -543,7 +543,7 @@ void OpenMVPluginIO::getTxBuffer()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_TX_BUF_LEN);
     serializeLong(buffer, TX_BUF_LEN_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         TX_BUF_LEN_RESPONSE_LEN,
                                                         TX_BUF_LEN_START_DELAY,
                                                         TX_BUF_LEN_END_DELAY));
@@ -551,7 +551,7 @@ void OpenMVPluginIO::getTxBuffer()
     command();
 }
 
-void OpenMVPluginIO::sensorId()
+void OMVSession::sensorId()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SENSOR_ID_CPL);
@@ -563,7 +563,7 @@ void OpenMVPluginIO::sensorId()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SENSOR_ID);
     serializeLong(buffer, SENSOR_ID_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         SENSOR_ID_RESPONSE_LEN,
                                                         SENSOR_ID_START_DELAY,
                                                         SENSOR_ID_END_DELAY));
@@ -571,7 +571,7 @@ void OpenMVPluginIO::sensorId()
     command();
 }
 
-void OpenMVPluginIO::mainTerminalInput(const QByteArray &data)
+void OMVSession::mainTerminalInput(const QByteArray &data)
 {
     if (m_v2ProtocolEnabled) {
         return;
@@ -583,13 +583,13 @@ void OpenMVPluginIO::mainTerminalInput(const QByteArray &data)
         serializeByte(buffer, __USBDBG_CMD);
         serializeByte(buffer, __USBDBG_TX_INPUT);
         serializeLong(buffer, text.size());
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             int(),
                                                             TX_INPUT_0_START_DELAY,
                                                             TX_INPUT_0_END_DELAY));
         m_completionQueue.enqueue(USBDBG_TX_INPUT_CPL_0);
         command();
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(text,
+        m_postedQueue.enqueue(OMVV1Command(text,
                                                             int(),
                                                             TX_INPUT_1_START_DELAY,
                                                             TX_INPUT_1_END_DELAY));
@@ -598,7 +598,7 @@ void OpenMVPluginIO::mainTerminalInput(const QByteArray &data)
     }
 }
 
-void OpenMVPluginIO::timeInput()
+void OMVSession::timeInput()
 {
     if (m_v2ProtocolEnabled) {
         return;
@@ -618,13 +618,13 @@ void OpenMVPluginIO::timeInput()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_TIME_INPUT);
     serializeLong(buffer, rtcTuple.size());
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         TIME_INPUT_0_START_DELAY,
                                                         TIME_INPUT_0_END_DELAY));
     m_completionQueue.enqueue(USBDBG_TIME_INPUT_CPL_0);
     command();
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(rtcTuple,
+    m_postedQueue.enqueue(OMVV1Command(rtcTuple,
                                                         int(),
                                                         TIME_INPUT_1_START_DELAY,
                                                         TIME_INPUT_1_END_DELAY));
@@ -632,7 +632,7 @@ void OpenMVPluginIO::timeInput()
     command();
 }
 
-void OpenMVPluginIO::getState()
+void OMVSession::getState()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_GET_STATE_CPL);
@@ -647,7 +647,7 @@ void OpenMVPluginIO::getState()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_GET_STATE);
     serializeLong(buffer, payload_len);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         payload_len,
                                                         GET_STATE_START_DELAY,
                                                         GET_STATE_END_DELAY));
@@ -655,7 +655,7 @@ void OpenMVPluginIO::getState()
     command();
 }
 
-void OpenMVPluginIO::readProfile()
+void OMVSession::readProfile()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_PROFILE_DATA_CPL);
@@ -667,7 +667,7 @@ void OpenMVPluginIO::readProfile()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_PROFILE_SIZE);
     serializeLong(buffer, PROFILE_SIZE_RESPONSE_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         PROFILE_SIZE_RESPONSE_LEN,
                                                         PROFILE_SIZE_START_DELAY,
                                                         PROFILE_SIZE_END_DELAY));
@@ -675,7 +675,7 @@ void OpenMVPluginIO::readProfile()
     command();
 }
 
-void OpenMVPluginIO::setProfileMode(int mode)
+void OMVSession::setProfileMode(int mode)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SET_PROFILE_MODE_CPL);
@@ -687,7 +687,7 @@ void OpenMVPluginIO::setProfileMode(int mode)
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SET_PROFILE_MODE);
     serializeLong(buffer, SET_PROFILE_MODE_PAYLOAD_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SET_PROFILE_MODE_0_START_DELAY,
                                                         SET_PROFILE_MODE_0_END_DELAY));
@@ -695,7 +695,7 @@ void OpenMVPluginIO::setProfileMode(int mode)
     command();
     buffer.clear();
     serializeLong(buffer, mode);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SET_PROFILE_MODE_1_START_DELAY,
                                                         SET_PROFILE_MODE_1_END_DELAY));
@@ -703,7 +703,7 @@ void OpenMVPluginIO::setProfileMode(int mode)
     command();
 }
 
-void OpenMVPluginIO::setEventCounter(int event_num, int event_type)
+void OMVSession::setEventCounter(int event_num, int event_type)
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_SET_EVENT_COUNTER_CPL);
@@ -715,7 +715,7 @@ void OpenMVPluginIO::setEventCounter(int event_num, int event_type)
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_SET_EVT_CNTR);
     serializeLong(buffer, SET_EVENT_COUNTER_PAYLOAD_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SET_EVT_CNTR_0_START_DELAY,
                                                         SET_EVT_CNTR_0_END_DELAY));
@@ -724,7 +724,7 @@ void OpenMVPluginIO::setEventCounter(int event_num, int event_type)
     buffer.clear();
     serializeLong(buffer, event_num);
     serializeLong(buffer, event_type);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         SET_EVT_CNTR_1_START_DELAY,
                                                         SET_EVT_CNTR_1_END_DELAY));
@@ -732,7 +732,7 @@ void OpenMVPluginIO::setEventCounter(int event_num, int event_type)
     command();
 }
 
-void OpenMVPluginIO::profileReset()
+void OMVSession::profileReset()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_PROFILE_RESET_CPL);
@@ -744,7 +744,7 @@ void OpenMVPluginIO::profileReset()
     serializeByte(buffer, __USBDBG_CMD);
     serializeByte(buffer, __USBDBG_PROFILE_RESET);
     serializeLong(buffer, PROFILE_RESET_PAYLOAD_LEN);
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+    m_postedQueue.enqueue(OMVV1Command(buffer,
                                                         int(),
                                                         PROFILE_RESET_START_DELAY,
                                                         PROFILE_RESET_END_DELAY));
@@ -752,5 +752,5 @@ void OpenMVPluginIO::profileReset()
     command();
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

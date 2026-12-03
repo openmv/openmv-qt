@@ -3,8 +3,8 @@
  * Copyright (c) 2023-2026 OpenMV, LLC.
  */
 
-#ifndef OPENMVPLUGINSERIALPORT_H
-#define OPENMVPLUGINSERIALPORT_H
+#ifndef OMV_SERIAL_THREAD_H
+#define OMV_SERIAL_THREAD_H
 
 #include <QtCore>
 #include <QtNetwork>
@@ -21,8 +21,8 @@
 #include "omv_v1_bootloader_constants.h"
 #include "omv_serialize.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 // Whether this is a macOS build (Qt Creator's HostOsInfo answered this in the OpenMV IDE).
 static inline bool isMacHost()
@@ -33,8 +33,6 @@ static inline bool isMacHost()
     return false;
 #endif
 }
-
-using namespace omv;
 
 typedef struct profile_record {
     uint32_t address;
@@ -47,12 +45,12 @@ typedef struct profile_record {
     QList<uint64_t> events;
 } profile_record_t;
 
-bool isTouchToReset(const QJsonDocument &settings, const MyQSerialPortInfo &port);
+bool isTouchToReset(const QJsonDocument &settings, const OMVSerialPortInfo &port);
 
-class OpenMVPluginSerialPortCommand
+class OMVV1Command
 {
 public:
-    explicit OpenMVPluginSerialPortCommand(const QByteArray &data = QByteArray(),
+    explicit OMVV1Command(const QByteArray &data = QByteArray(),
                                            int responseLen = int(),
                                            int startWait = int(),
                                            int endWait = int(),
@@ -78,14 +76,14 @@ public:
     bool m_commandAbortOkay;
     bool m_readFlushBeforeCommnad;
     // Part of checkProtocolVerison()'s V1/V2 detection probe (see
-    // OpenMVPluginSerialPort_private::m_probeSawV2).
+    // OMVSerialThreadWorker::m_probeSawV2).
     bool m_protocolProbe;
 };
 
-class OpenMVPluginSerialPortCommandResult
+class OMVV1CommandResult
 {
 public:
-    explicit OpenMVPluginSerialPortCommandResult(bool ok = bool(),
+    explicit OMVV1CommandResult(bool ok = bool(),
                                                  const QByteArray &data = QByteArray()) :
         m_ok(ok),
         m_data(data)
@@ -95,15 +93,15 @@ public:
     QByteArray m_data;
 };
 
-class OpenMVPluginSerialPort_private : public QObject
+class OMVSerialThreadWorker : public QObject
 {
     Q_OBJECT
 
 public:
 
-    explicit OpenMVPluginSerialPort_private(const QJsonDocument &settings = QJsonDocument(),
+    explicit OMVSerialThreadWorker(const QJsonDocument &settings = QJsonDocument(),
                                             QObject *parent = Q_NULLPTR);
-    ~OpenMVPluginSerialPort_private();
+    ~OMVSerialThreadWorker();
 
 public slots:
 
@@ -117,7 +115,7 @@ public slots:
     // Serial thread only implements the transport layer of the protocol.
     // The GUI thread implements the transaction layer.
 
-    void command(const OpenMVPluginSerialPortCommand &command);
+    void command(const OMVV1Command &command);
 
     void bootloaderStart(const QString &selectedPort);
     void bootloaderStop();
@@ -165,7 +163,7 @@ signals:
     // Serial thread only implements the transport layer of the protocol.
     // The GUI thread implements the transaction layer.
 
-    void commandResult(const OpenMVPluginSerialPortCommandResult &commandResult);
+    void commandResult(const OMVV1CommandResult &commandResult);
 
     void bootloaderStartResponse(bool ok, int version, int highspeed);
     void bootloaderStopResponse();
@@ -223,13 +221,13 @@ private:
     QJsonDocument m_firmwareSettings;
 };
 
-class OpenMVPluginSerialPort : public QObject
+class OMVSerialThread : public QObject
 {
     Q_OBJECT
 
 public:
 
-    explicit OpenMVPluginSerialPort(const QJsonDocument &settings = QJsonDocument(),
+    explicit OMVSerialThread(const QJsonDocument &settings = QJsonDocument(),
                                     QObject *parent = Q_NULLPTR);
 
     // Serial-terminal debug-logging level for the v1 protocol (0 off .. 3 fragments).
@@ -252,8 +250,8 @@ signals:
     // Serial thread only implements the transport layer of the protocol.
     // The GUI thread implements the transaction layer.
 
-    void command(const OpenMVPluginSerialPortCommand &command);
-    void commandResult(const OpenMVPluginSerialPortCommandResult &commandResult);
+    void command(const OMVV1Command &command);
+    void commandResult(const OMVV1CommandResult &commandResult);
 
     void bootloaderStart(const QString &selectedPort);
     void bootloaderStop();
@@ -329,10 +327,10 @@ signals:
 private:
 
     QThread *m_thread;
-    OpenMVPluginSerialPort_private *m_port;
+    OMVSerialThreadWorker *m_port;
 };
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv
 
-#endif // OPENMVPLUGINSERIALPORT_H
+#endif // OMV_SERIAL_THREAD_H

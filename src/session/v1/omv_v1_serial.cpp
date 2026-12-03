@@ -4,7 +4,7 @@
  *
  * The serial thread's side of the old (v1) protocol: the transport. It writes a command and
  * reads back the number of bytes the command says to expect; the transaction layer (what the
- * commands are and what the replies mean) is on the caller's side, in OpenMVPluginIO.
+ * commands are and what the replies mean) is on the caller's side, in OMVSession.
  * 
  * Runs on the serial thread.
  */
@@ -22,8 +22,8 @@
 #endif
 #include "omv_serial_thread_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 // Serial-terminal debug-logging verbosity for the v1 protocol, driven by the
 // Serial Terminal debug button (0 off, 1 commands, 2 + the chunk-dump packets
@@ -34,7 +34,7 @@ namespace Internal {
 // which also run on this thread -- instead of racing in from the GUI thread.
 static QAtomicInt s_debugLevel(0);
 
-void OpenMVPluginSerialPort::setDebugLevel(int level)
+void OMVSerialThread::setDebugLevel(int level)
 {
     s_debugLevel.storeRelaxed(level);
 }
@@ -105,7 +105,7 @@ static bool containsV2Header(const QByteArray &data)
 // Serial thread only implements the transport layer of the protocol.
 // The GUI thread implements the transaction layer.
 
-void OpenMVPluginSerialPort_private::write(const QByteArray &data, int startWait, int stopWait, int timeout)
+void OMVSerialThreadWorker::write(const QByteArray &data, int startWait, int stopWait, int timeout)
 {
     if(m_port)
     {
@@ -194,7 +194,7 @@ void OpenMVPluginSerialPort_private::write(const QByteArray &data, int startWait
     }
 }
 
-void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand &command)
+void OMVSerialThreadWorker::command(const OMVV1Command &command)
 {
     QJsonObject obj = m_firmwareSettings.object().value(QStringLiteral("protocol")).toObject().
                                                   value(QStringLiteral("v1")).toObject();
@@ -209,7 +209,7 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                 m_port = Q_NULLPTR;
             }
 
-            emit commandResult(OpenMVPluginSerialPortCommandResult(true, QByteArray()));
+            emit commandResult(OMVV1CommandResult(true, QByteArray()));
         }
         else if(m_port) // learn
         {
@@ -245,7 +245,7 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                     {
                         QByteArray temp;
                         serializeLong(temp, (i - 1));
-                        emit commandResult(OpenMVPluginSerialPortCommandResult(true, temp));
+                        emit commandResult(OMVV1CommandResult(true, temp));
                         ok = true;
                         break;
                     }
@@ -260,12 +260,12 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                     m_port = Q_NULLPTR;
                 }
 
-                emit commandResult(OpenMVPluginSerialPortCommandResult(false, QByteArray()));
+                emit commandResult(OMVV1CommandResult(false, QByteArray()));
             }
         }
         else
         {
-            emit commandResult(OpenMVPluginSerialPortCommandResult(false, QByteArray()));
+            emit commandResult(OMVV1CommandResult(false, QByteArray()));
         }
     }
     else if(m_port)
@@ -348,7 +348,7 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                     << "🔎 Probe  V2 packets seen while draining - skipping the V1/V2 probe write";
             }
 
-            emit commandResult(OpenMVPluginSerialPortCommandResult(true, response));
+            emit commandResult(OMVV1CommandResult(true, response));
             return;
         }
 
@@ -386,7 +386,7 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
 
         if((!m_port) || (!command.m_responseLen))
         {
-            emit commandResult(OpenMVPluginSerialPortCommandResult(m_port, QByteArray()));
+            emit commandResult(OMVV1CommandResult(m_port, QByteArray()));
         }
         else
         {
@@ -442,7 +442,7 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                     if(dbgLevel >= 3) d << " bytes=" << QString::fromLatin1(response.left(64).toHex(' '));
                 }
 
-                emit commandResult(OpenMVPluginSerialPortCommandResult(true, response.left(command.m_responseLen)));
+                emit commandResult(OMVV1CommandResult(true, response.left(command.m_responseLen)));
             }
             else
             {
@@ -463,13 +463,13 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
                     m_port = Q_NULLPTR;
                 }
 
-                emit commandResult(OpenMVPluginSerialPortCommandResult(false, QByteArray()));
+                emit commandResult(OMVV1CommandResult(false, QByteArray()));
             }
         }
     }
     else
     {
-        emit commandResult(OpenMVPluginSerialPortCommandResult(false, QByteArray()));
+        emit commandResult(OMVV1CommandResult(false, QByteArray()));
     }
 
     if (command.m_perCommandWait) {
@@ -485,5 +485,5 @@ void OpenMVPluginSerialPort_private::command(const OpenMVPluginSerialPortCommand
     }
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

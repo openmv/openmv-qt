@@ -4,7 +4,7 @@
  *
  * The serial thread: the object that owns the port and runs a camera on it -- the old (v1)
  * protocol's transport, and the whole of the v2 protocol through OMVCamera -- and the
- * OpenMVPluginSerialPort front that lives on the caller's thread and forwards to it.
+ * OMVSerialThread front that lives on the caller's thread and forwards to it.
  * 
  * Opening and closing the port are here. The v1 transport is in v1/omv_v1_serial.cpp, the
  * v1 bootloader connection in v1/omv_v1_serial_bootloader.cpp, and the v2 commands in
@@ -24,10 +24,10 @@
 #endif
 #include "omv_serial_thread_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-bool isTouchToReset(const QJsonDocument &settings, const MyQSerialPortInfo &port)
+bool isTouchToReset(const QJsonDocument &settings, const OMVSerialPortInfo &port)
 {
     bool match = false;
 
@@ -63,7 +63,7 @@ bool isTouchToReset(const QJsonDocument &settings, const MyQSerialPortInfo &port
     return match;
 }
 
-OpenMVPluginSerialPort_private::OpenMVPluginSerialPort_private(const QJsonDocument &settings,
+OMVSerialThreadWorker::OMVSerialThreadWorker(const QJsonDocument &settings,
                                                                QObject *parent) : QObject(parent)
 {
     m_idleTimer = new QTimer(this);
@@ -87,7 +87,7 @@ OpenMVPluginSerialPort_private::OpenMVPluginSerialPort_private(const QJsonDocume
     });
 }
 
-OpenMVPluginSerialPort_private::~OpenMVPluginSerialPort_private() {
+OMVSerialThreadWorker::~OMVSerialThreadWorker() {
     if (m_idleTimer) {
         delete m_idleTimer;
         m_idleTimer = Q_NULLPTR;
@@ -104,7 +104,7 @@ OpenMVPluginSerialPort_private::~OpenMVPluginSerialPort_private() {
     }
 }
 
-void OpenMVPluginSerialPort_private::enableV2Protocol(bool enable) {
+void OMVSerialThreadWorker::enableV2Protocol(bool enable) {
     if (m_v2ProtocolEnabled != enable) {
         if (enable) {
             m_idleTimer->start(1);
@@ -117,7 +117,7 @@ void OpenMVPluginSerialPort_private::enableV2Protocol(bool enable) {
     emit enableV2ProtocolResponse();
 }
 
-void OpenMVPluginSerialPort_private::open(const QString &portName) {
+void OMVSerialThreadWorker::open(const QString &portName) {
     if (m_camera) {
         delete m_camera;
         m_camera = Q_NULLPTR;
@@ -134,7 +134,7 @@ void OpenMVPluginSerialPort_private::open(const QString &portName) {
     // QSerialPort is buggy unless this is set.
     m_port->setReadBufferSize(READ_BUFFER_SIZE);
 
-    MyQSerialPortInfo arduinoPort(QSerialPortInfo(m_port->portName()));
+    OMVSerialPortInfo arduinoPort(QSerialPortInfo(m_port->portName()));
 
     int baudRate = OPENMVCAM_BAUD_RATE;
     int baudRate2 = OPENMVCAM_BAUD_RATE_2;
@@ -234,7 +234,7 @@ void OpenMVPluginSerialPort_private::open(const QString &portName) {
     }
 }
 
-void OpenMVPluginSerialPort_private::close() {
+void OMVSerialThreadWorker::close() {
     if (!m_camera || !m_camera->isConnected()) {
         if (m_camera) {
             delete m_camera;
@@ -281,222 +281,222 @@ void OpenMVPluginSerialPort_private::close() {
     }
 }
 
-OpenMVPluginSerialPort::OpenMVPluginSerialPort(const QJsonDocument &settings,
+OMVSerialThread::OMVSerialThread(const QJsonDocument &settings,
                                                QObject *parent) : QObject(parent)
 {
     m_thread = new QThread;
-    m_port = new OpenMVPluginSerialPort_private(settings);
+    m_port = new OMVSerialThreadWorker(settings);
     m_port->moveToThread(m_thread);
 
     // Shared
 
-    connect(this, &OpenMVPluginSerialPort::enableV2Protocol,
-            m_port, &OpenMVPluginSerialPort_private::enableV2Protocol);
+    connect(this, &OMVSerialThread::enableV2Protocol,
+            m_port, &OMVSerialThreadWorker::enableV2Protocol);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::enableV2ProtocolResponse,
-            this, &OpenMVPluginSerialPort::enableV2ProtocolResponse);
+    connect(m_port, &OMVSerialThreadWorker::enableV2ProtocolResponse,
+            this, &OMVSerialThread::enableV2ProtocolResponse);
 
-    connect(this, &OpenMVPluginSerialPort::open,
-            m_port, &OpenMVPluginSerialPort_private::open);
+    connect(this, &OMVSerialThread::open,
+            m_port, &OMVSerialThreadWorker::open);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::openResult,
-            this, &OpenMVPluginSerialPort::openResult);
+    connect(m_port, &OMVSerialThreadWorker::openResult,
+            this, &OMVSerialThread::openResult);
 
     // V1 protocol
     //
     // Serial thread only implements the transport layer of the protocol.
     // The GUI thread implements the transaction layer.
 
-    connect(this, &OpenMVPluginSerialPort::command,
-            m_port, &OpenMVPluginSerialPort_private::command);
+    connect(this, &OMVSerialThread::command,
+            m_port, &OMVSerialThreadWorker::command);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::commandResult,
-            this, &OpenMVPluginSerialPort::commandResult);
+    connect(m_port, &OMVSerialThreadWorker::commandResult,
+            this, &OMVSerialThread::commandResult);
 
-    connect(this, &OpenMVPluginSerialPort::bootloaderStart,
-            m_port, &OpenMVPluginSerialPort_private::bootloaderStart);
+    connect(this, &OMVSerialThread::bootloaderStart,
+            m_port, &OMVSerialThreadWorker::bootloaderStart);
 
-    connect(this, &OpenMVPluginSerialPort::bootloaderStop,
-            m_port, &OpenMVPluginSerialPort_private::bootloaderStop);
+    connect(this, &OMVSerialThread::bootloaderStop,
+            m_port, &OMVSerialThreadWorker::bootloaderStop);
 
-    connect(this, &OpenMVPluginSerialPort::bootloaderReset,
-            m_port, &OpenMVPluginSerialPort_private::bootloaderReset);
+    connect(this, &OMVSerialThread::bootloaderReset,
+            m_port, &OMVSerialThreadWorker::bootloaderReset);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::bootloaderStartResponse,
-            this, &OpenMVPluginSerialPort::bootloaderStartResponse);
+    connect(m_port, &OMVSerialThreadWorker::bootloaderStartResponse,
+            this, &OMVSerialThread::bootloaderStartResponse);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::bootloaderStopResponse,
-            this, &OpenMVPluginSerialPort::bootloaderStopResponse);
+    connect(m_port, &OMVSerialThreadWorker::bootloaderStopResponse,
+            this, &OMVSerialThread::bootloaderStopResponse);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::bootloaderResetResponse,
-            this, &OpenMVPluginSerialPort::bootloaderResetResponse);
+    connect(m_port, &OMVSerialThreadWorker::bootloaderResetResponse,
+            this, &OMVSerialThread::bootloaderResetResponse);
 
     // V2 protocol
     //
     // Serial thread implements the transport and transaction layer of the protocol.
 
-    connect(this, &OpenMVPluginSerialPort::getMemoryStats,
-            m_port, &OpenMVPluginSerialPort_private::getMemoryStats);
+    connect(this, &OMVSerialThread::getMemoryStats,
+            m_port, &OMVSerialThreadWorker::getMemoryStats);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::memoryStats,
-            this, &OpenMVPluginSerialPort::memoryStats);
+    connect(m_port, &OMVSerialThreadWorker::memoryStats,
+            this, &OMVSerialThread::memoryStats);
 
-    connect(this, &OpenMVPluginSerialPort::getSystemInfo,
-            m_port, &OpenMVPluginSerialPort_private::getSystemInfo);
+    connect(this, &OMVSerialThread::getSystemInfo,
+            m_port, &OMVSerialThreadWorker::getSystemInfo);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::systemInfo,
-            this, &OpenMVPluginSerialPort::systemInfo);
+    connect(m_port, &OMVSerialThreadWorker::systemInfo,
+            this, &OMVSerialThread::systemInfo);
 
-    connect(this, &OpenMVPluginSerialPort::getProtocolStats,
-            m_port, &OpenMVPluginSerialPort_private::getProtocolStats);
+    connect(this, &OMVSerialThread::getProtocolStats,
+            m_port, &OMVSerialThreadWorker::getProtocolStats);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::protocolStats,
-            this, &OpenMVPluginSerialPort::protocolStats);
+    connect(m_port, &OMVSerialThreadWorker::protocolStats,
+            this, &OMVSerialThread::protocolStats);
 
-    connect(this, &OpenMVPluginSerialPort::readChannels,
-            m_port, &OpenMVPluginSerialPort_private::readChannels);
+    connect(this, &OMVSerialThread::readChannels,
+            m_port, &OMVSerialThreadWorker::readChannels);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::channelsData,
-            this, &OpenMVPluginSerialPort::channelsData);
+    connect(m_port, &OMVSerialThreadWorker::channelsData,
+            this, &OMVSerialThread::channelsData);
 
-    connect(this, &OpenMVPluginSerialPort::writeChannel,
-            m_port, &OpenMVPluginSerialPort_private::writeChannel);
+    connect(this, &OMVSerialThread::writeChannel,
+            m_port, &OMVSerialThreadWorker::writeChannel);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::writeChannelDone,
-            this, &OpenMVPluginSerialPort::writeChannelDone);
+    connect(m_port, &OMVSerialThreadWorker::writeChannelDone,
+            this, &OMVSerialThread::writeChannelDone);
 
-    connect(this, &OpenMVPluginSerialPort::getFirmwareVersion,
-            m_port, &OpenMVPluginSerialPort_private::getFirmwareVersion);
+    connect(this, &OMVSerialThread::getFirmwareVersion,
+            m_port, &OMVSerialThreadWorker::getFirmwareVersion);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::firmwareVersion,
-            this, &OpenMVPluginSerialPort::firmwareVersion);
+    connect(m_port, &OMVSerialThreadWorker::firmwareVersion,
+            this, &OMVSerialThread::firmwareVersion);
 
-    connect(this, &OpenMVPluginSerialPort::getJPEGPreferred,
-            m_port, &OpenMVPluginSerialPort_private::getJPEGPreferred);
+    connect(this, &OMVSerialThread::getJPEGPreferred,
+            m_port, &OMVSerialThreadWorker::getJPEGPreferred);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::jpegPreferred,
-            this, &OpenMVPluginSerialPort::jpegPreferred);
+    connect(m_port, &OMVSerialThreadWorker::jpegPreferred,
+            this, &OMVSerialThread::jpegPreferred);
 
-    connect(this, &OpenMVPluginSerialPort::getFrameReady,
-            m_port, &OpenMVPluginSerialPort_private::getFrameReady);
+    connect(this, &OMVSerialThread::getFrameReady,
+            m_port, &OMVSerialThreadWorker::getFrameReady);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::frameReady,
-            this, &OpenMVPluginSerialPort::frameReady);
+    connect(m_port, &OMVSerialThreadWorker::frameReady,
+            this, &OMVSerialThread::frameReady);
 
-    connect(this, &OpenMVPluginSerialPort::frameDump,
-            m_port, &OpenMVPluginSerialPort_private::frameDump);
+    connect(this, &OMVSerialThread::frameDump,
+            m_port, &OMVSerialThreadWorker::frameDump);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::frameBufferData,
-            this, &OpenMVPluginSerialPort::frameBufferData);
+    connect(m_port, &OMVSerialThreadWorker::frameBufferData,
+            this, &OMVSerialThread::frameBufferData);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::cameraFrameRate,
-            this, &OpenMVPluginSerialPort::cameraFrameRate);
+    connect(m_port, &OMVSerialThreadWorker::cameraFrameRate,
+            this, &OMVSerialThread::cameraFrameRate);
 
-    connect(this, &OpenMVPluginSerialPort::getArchString,
-            m_port, &OpenMVPluginSerialPort_private::getArchString);
+    connect(this, &OMVSerialThread::getArchString,
+            m_port, &OMVSerialThreadWorker::getArchString);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::archString,
-            this, &OpenMVPluginSerialPort::archString);
+    connect(m_port, &OMVSerialThreadWorker::archString,
+            this, &OMVSerialThread::archString);
 
-    connect(this, &OpenMVPluginSerialPort::scriptExec,
-            m_port, &OpenMVPluginSerialPort_private::scriptExec);
+    connect(this, &OMVSerialThread::scriptExec,
+            m_port, &OMVSerialThreadWorker::scriptExec);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::scriptExecDone,
-            this, &OpenMVPluginSerialPort::scriptExecDone);
+    connect(m_port, &OMVSerialThreadWorker::scriptExecDone,
+            this, &OMVSerialThread::scriptExecDone);
 
-    connect(this, &OpenMVPluginSerialPort::scriptStop,
-            m_port, &OpenMVPluginSerialPort_private::scriptStop);
+    connect(this, &OMVSerialThread::scriptStop,
+            m_port, &OMVSerialThreadWorker::scriptStop);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::scriptStopDone,
-            this, &OpenMVPluginSerialPort::scriptStopDone);
+    connect(m_port, &OMVSerialThreadWorker::scriptStopDone,
+            this, &OMVSerialThread::scriptStopDone);
 
-    connect(this, &OpenMVPluginSerialPort::getScriptRunning,
-            m_port, &OpenMVPluginSerialPort_private::getScriptRunning);
+    connect(this, &OMVSerialThread::getScriptRunning,
+            m_port, &OMVSerialThreadWorker::getScriptRunning);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::scriptRunning,
-            this, &OpenMVPluginSerialPort::scriptRunning);
+    connect(m_port, &OMVSerialThreadWorker::scriptRunning,
+            this, &OMVSerialThread::scriptRunning);
 
-    connect(this, &OpenMVPluginSerialPort::sysReset,
-            m_port, &OpenMVPluginSerialPort_private::sysReset);
+    connect(this, &OMVSerialThread::sysReset,
+            m_port, &OMVSerialThreadWorker::sysReset);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::sysResetDone,
-            this, &OpenMVPluginSerialPort::sysResetDone);
+    connect(m_port, &OMVSerialThreadWorker::sysResetDone,
+            this, &OMVSerialThread::sysResetDone);
 
-    connect(this, &OpenMVPluginSerialPort::fbEnable,
-            m_port, &OpenMVPluginSerialPort_private::fbEnable);
+    connect(this, &OMVSerialThread::fbEnable,
+            m_port, &OMVSerialThreadWorker::fbEnable);
 
-    connect(this, &OpenMVPluginSerialPort::setStreamSource,
-            m_port, &OpenMVPluginSerialPort_private::setStreamSource);
+    connect(this, &OMVSerialThread::setStreamSource,
+            m_port, &OMVSerialThreadWorker::setStreamSource);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::setStreamSourceDone,
-            this, &OpenMVPluginSerialPort::setStreamSourceDone);
+    connect(m_port, &OMVSerialThreadWorker::setStreamSourceDone,
+            this, &OMVSerialThread::setStreamSourceDone);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::frameBufferFormat,
-            this, &OpenMVPluginSerialPort::frameBufferFormat);
+    connect(m_port, &OMVSerialThreadWorker::frameBufferFormat,
+            this, &OMVSerialThread::frameBufferFormat);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::fbEnableDone,
-            this, &OpenMVPluginSerialPort::fbEnableDone);
+    connect(m_port, &OMVSerialThreadWorker::fbEnableDone,
+            this, &OMVSerialThread::fbEnableDone);
 
-    connect(this, &OpenMVPluginSerialPort::jpegEnable,
-            m_port, &OpenMVPluginSerialPort_private::jpegEnable);
+    connect(this, &OMVSerialThread::jpegEnable,
+            m_port, &OMVSerialThreadWorker::jpegEnable);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::jpegEnableDone,
-            this, &OpenMVPluginSerialPort::jpegEnableDone);
+    connect(m_port, &OMVSerialThreadWorker::jpegEnableDone,
+            this, &OMVSerialThread::jpegEnableDone);
 
-    connect(this, &OpenMVPluginSerialPort::getTxBuffer,
-            m_port, &OpenMVPluginSerialPort_private::getTxBuffer);
+    connect(this, &OMVSerialThread::getTxBuffer,
+            m_port, &OMVSerialThreadWorker::getTxBuffer);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::printData,
-            this, &OpenMVPluginSerialPort::printData);
+    connect(m_port, &OMVSerialThreadWorker::printData,
+            this, &OMVSerialThread::printData);
 
-    connect(this, &OpenMVPluginSerialPort::sensorId,
-            m_port, &OpenMVPluginSerialPort_private::sensorId);
+    connect(this, &OMVSerialThread::sensorId,
+            m_port, &OMVSerialThreadWorker::sensorId);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::sensorIdDone,
-            this, &OpenMVPluginSerialPort::sensorIdDone);
+    connect(m_port, &OMVSerialThreadWorker::sensorIdDone,
+            this, &OMVSerialThread::sensorIdDone);
 
-    connect(this, &OpenMVPluginSerialPort::getState,
-            m_port, &OpenMVPluginSerialPort_private::getState);
+    connect(this, &OMVSerialThread::getState,
+            m_port, &OMVSerialThreadWorker::getState);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::getStateDone,
-            this, &OpenMVPluginSerialPort::getStateDone);
+    connect(m_port, &OMVSerialThreadWorker::getStateDone,
+            this, &OMVSerialThread::getStateDone);
 
-    connect(this, &OpenMVPluginSerialPort::readProfile,
-            m_port, &OpenMVPluginSerialPort_private::readProfile);
+    connect(this, &OMVSerialThread::readProfile,
+            m_port, &OMVSerialThreadWorker::readProfile);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::readProfileDone,
-            this, &OpenMVPluginSerialPort::readProfileDone);
+    connect(m_port, &OMVSerialThreadWorker::readProfileDone,
+            this, &OMVSerialThread::readProfileDone);
 
-    connect(this, &OpenMVPluginSerialPort::setProfileMode,
-            m_port, &OpenMVPluginSerialPort_private::setProfileMode);
+    connect(this, &OMVSerialThread::setProfileMode,
+            m_port, &OMVSerialThreadWorker::setProfileMode);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::setProfileModeDone,
-            this, &OpenMVPluginSerialPort::setProfileModeDone);
+    connect(m_port, &OMVSerialThreadWorker::setProfileModeDone,
+            this, &OMVSerialThread::setProfileModeDone);
 
-    connect(this, &OpenMVPluginSerialPort::setEventCounter,
-            m_port, &OpenMVPluginSerialPort_private::setEventCounter);
+    connect(this, &OMVSerialThread::setEventCounter,
+            m_port, &OMVSerialThreadWorker::setEventCounter);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::setEventCounterDone,
-            this, &OpenMVPluginSerialPort::setEventCounterDone);
+    connect(m_port, &OMVSerialThreadWorker::setEventCounterDone,
+            this, &OMVSerialThread::setEventCounterDone);
 
-    connect(this, &OpenMVPluginSerialPort::profileReset,
-            m_port, &OpenMVPluginSerialPort_private::profileReset);
+    connect(this, &OMVSerialThread::profileReset,
+            m_port, &OMVSerialThreadWorker::profileReset);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::profileResetDone,
-            this, &OpenMVPluginSerialPort::profileResetDone);
+    connect(m_port, &OMVSerialThreadWorker::profileResetDone,
+            this, &OMVSerialThread::profileResetDone);
 
-    connect(this, &OpenMVPluginSerialPort::close,
-            m_port, &OpenMVPluginSerialPort_private::close);
+    connect(this, &OMVSerialThread::close,
+            m_port, &OMVSerialThreadWorker::close);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::closeResponse,
-            this, &OpenMVPluginSerialPort::closeResponse);
+    connect(m_port, &OMVSerialThreadWorker::closeResponse,
+            this, &OMVSerialThread::closeResponse);
 
     // Cleanup
 
-    connect(this, &OpenMVPluginSerialPort::destroyed,
-            m_port, &OpenMVPluginSerialPort_private::deleteLater);
+    connect(this, &OMVSerialThread::destroyed,
+            m_port, &OMVSerialThreadWorker::deleteLater);
 
-    connect(m_port, &OpenMVPluginSerialPort_private::destroyed,
+    connect(m_port, &OMVSerialThreadWorker::destroyed,
             m_thread, &QThread::quit);
 
     connect(m_thread, &QThread::finished,
@@ -505,10 +505,10 @@ OpenMVPluginSerialPort::OpenMVPluginSerialPort(const QJsonDocument &settings,
     m_thread->start();
 }
 
-void OpenMVPluginSerialPort::terminate()
+void OMVSerialThread::terminate()
 {
     m_thread->terminate();
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

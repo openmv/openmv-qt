@@ -3,23 +3,23 @@
  * Copyright (c) 2023-2026 OpenMV, LLC.
  */
 
-#ifndef MYQSERIALPORTINFO_H
-#define MYQSERIALPORTINFO_H
+#ifndef OMV_SERIAL_PORT_INFO_H
+#define OMV_SERIAL_PORT_INFO_H
 
 #include <QMutex>
 #include <QSerialPortInfo>
 
 #include <functional>
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-class MyQSerialPortInfo
+class OMVSerialPortInfo
 {
 public:
-    explicit MyQSerialPortInfo();
-    explicit MyQSerialPortInfo(const QSerialPortInfo &info);
-    MyQSerialPortInfo(const MyQSerialPortInfo &other) = default;
+    explicit OMVSerialPortInfo();
+    explicit OMVSerialPortInfo(const QSerialPortInfo &info);
+    OMVSerialPortInfo(const OMVSerialPortInfo &other) = default;
     bool isNull() const { return m_isNull; }
     QString description() const { return m_description; }
     bool hasProductIdentifier() const { return m_hasProductIdentifier; }
@@ -30,7 +30,7 @@ public:
     QString serialNumber() const { return m_serialNumber; }
     QString systemLocation() const { return m_systemLocation; }
     quint16 vendorIdentifier() const { return m_vendorIdentifier; }
-    MyQSerialPortInfo &operator=(const MyQSerialPortInfo &other) = default;
+    OMVSerialPortInfo &operator=(const OMVSerialPortInfo &other) = default;
 
     // Linux only. QSerialPortInfo there can report the USB hub's IDs and no strings, so the
     // constructor reads the IDs from sysfs and the strings from lsusb. Two parts of that belong
@@ -52,7 +52,7 @@ private:
     quint16 m_vendorIdentifier;
 };
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv
 
-#endif // MYQSERIALPORTINFO_H
+#endif // OMV_SERIAL_PORT_INFO_H

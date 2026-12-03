@@ -21,10 +21,10 @@
 #endif
 #include "omv_serial_thread_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-void OpenMVPluginSerialPort_private::bootloaderStart(const QString &selectedPort)
+void OMVSerialThreadWorker::bootloaderStart(const QString &selectedPort)
 {
     QJsonObject obj = m_firmwareSettings.object().value(QStringLiteral("protocol")).toObject().
                       value(QStringLiteral("v1")).toObject();
@@ -87,7 +87,7 @@ void OpenMVPluginSerialPort_private::bootloaderStart(const QString &selectedPort
 
         for(const QSerialPortInfo &raw_port : QSerialPortInfo::availablePorts())
         {
-            MyQSerialPortInfo port(raw_port);
+            OMVSerialPortInfo port(raw_port);
 
             if(port.hasVendorIdentifier() && (port.vendorIdentifier() == OPENMVCAM_VID)
             && port.hasProductIdentifier() && (port.productIdentifier() == OPENMVCAM_PID)
@@ -136,7 +136,7 @@ void OpenMVPluginSerialPort_private::bootloaderStart(const QString &selectedPort
 
             if(m_port)
             {
-                bool hs = MyQSerialPortInfo(QSerialPortInfo(m_port->portName())).serialNumber() == QStringLiteral("000000000010");
+                bool hs = OMVSerialPortInfo(QSerialPortInfo(m_port->portName())).serialNumber() == QStringLiteral("000000000010");
 
                 QByteArray buffer;
                 serializeLong(buffer, __BOOTLDR_START);
@@ -207,17 +207,17 @@ void OpenMVPluginSerialPort_private::bootloaderStart(const QString &selectedPort
     }
 }
 
-void OpenMVPluginSerialPort_private::bootloaderStop()
+void OMVSerialThreadWorker::bootloaderStop()
 {
     m_bootloaderStop = true;
     emit bootloaderStopResponse();
 }
 
-void OpenMVPluginSerialPort_private::bootloaderReset()
+void OMVSerialThreadWorker::bootloaderReset()
 {
     m_bootloaderStop = false;
     emit bootloaderResetResponse();
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

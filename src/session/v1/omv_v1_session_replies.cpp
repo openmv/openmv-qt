@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO's handling of each reply in the old (v1) protocol: one function per
+ * OMVSession's handling of each reply in the old (v1) protocol: one function per
  * completion code, called from commandSucceeded().
  */
 
@@ -12,10 +12,10 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-void OpenMVPluginIO::doUsbdbgFwVersionCpl(QByteArray &data)
+void OMVSession::doUsbdbgFwVersionCpl(QByteArray &data)
 {
     // The optimizer will mess up the order if executed in emit.
     m_firmwareMajor = deserializeLong(data);
@@ -24,7 +24,7 @@ void OpenMVPluginIO::doUsbdbgFwVersionCpl(QByteArray &data)
     emit firmwareVersion(m_firmwareMajor, m_firmwareMinor, m_firmwarePatch);
 }
 
-void OpenMVPluginIO::doUsbdbgFrameSizeCpl(QByteArray &data)
+void OMVSession::doUsbdbgFrameSizeCpl(QByteArray &data)
 {
     // The optimizer will mess up the order if executed in doFrameSizeCpl.
     int w = deserializeLong(data);
@@ -33,7 +33,7 @@ void OpenMVPluginIO::doUsbdbgFrameSizeCpl(QByteArray &data)
     doFrameSizeCpl(w, h, bpp);
 }
 
-void OpenMVPluginIO::doUsbdbgFrameDumpCpl(QByteArray &data)
+void OMVSession::doUsbdbgFrameDumpCpl(QByteArray &data)
 {
     m_pixelBuffer.append(data);
 
@@ -66,7 +66,7 @@ void OpenMVPluginIO::doUsbdbgFrameDumpCpl(QByteArray &data)
     //     serializeByte(buffer, __USBDBG_CMD);
     //     serializeByte(buffer, __USBDBG_FRAME_DUMP);
     //     serializeLong(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN);
-    //     m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN, FRAME_DUMP_UNLOCK_START_DELAY, FRAME_DUMP_UNLOCK_END_DELAY));
+    //     m_postedQueue.push_front(OMVV1Command(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN, FRAME_DUMP_UNLOCK_START_DELAY, FRAME_DUMP_UNLOCK_END_DELAY));
     //     m_completionQueue.insert(1, USBDBG_FRAME_DUMP_UNLOCK_CPL);
     // }
     //
@@ -82,7 +82,7 @@ void OpenMVPluginIO::doUsbdbgFrameDumpCpl(QByteArray &data)
 
 }
 
-void OpenMVPluginIO::doUsbdbgFrameDumpUnlockCpl()
+void OMVSession::doUsbdbgFrameDumpUnlockCpl()
 {
     m_frameSizeW = int();
     m_frameSizeH = int();
@@ -91,124 +91,124 @@ void OpenMVPluginIO::doUsbdbgFrameDumpUnlockCpl()
     emit frameBufferEmpty(true);
 }
 
-void OpenMVPluginIO::doUsbdbgArchStrCpl(QByteArray &data)
+void OMVSession::doUsbdbgArchStrCpl(QByteArray &data)
 {
     m_archString = QString::fromUtf8(data.append('\0').split(0).takeFirst());
     emit archString(m_archString);
 }
 
-void OpenMVPluginIO::doUsbdbgLearnMtuCpl(QByteArray &data)
+void OMVSession::doUsbdbgLearnMtuCpl(QByteArray &data)
 {
     m_mtu = deserializeLong(data);
     emit learnedMTU(true);
 }
 
-void OpenMVPluginIO::doUsbdbgScriptExecCpl0()
+void OMVSession::doUsbdbgScriptExecCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgScriptExecCpl1()
+void OMVSession::doUsbdbgScriptExecCpl1()
 {
     emit scriptExecDone();
 }
 
-void OpenMVPluginIO::doUsbdbgScriptStopCpl()
+void OMVSession::doUsbdbgScriptStopCpl()
 {
     emit scriptStopDone();
 }
 
-void OpenMVPluginIO::doUsbdbgScriptRunningCpl(QByteArray &data)
+void OMVSession::doUsbdbgScriptRunningCpl(QByteArray &data)
 {
     emit scriptRunning(deserializeLong(data));
 }
 
-void OpenMVPluginIO::doUsbdbgTemplateSaveCpl0()
+void OMVSession::doUsbdbgTemplateSaveCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgTemplateSaveCpl1()
+void OMVSession::doUsbdbgTemplateSaveCpl1()
 {
     emit templateSaveDone();
 }
 
-void OpenMVPluginIO::doUsbdbgDescriptorSaveCpl0()
+void OMVSession::doUsbdbgDescriptorSaveCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgDescriptorSaveCpl1()
+void OMVSession::doUsbdbgDescriptorSaveCpl1()
 {
     emit descriptorSaveDone();
 }
 
-void OpenMVPluginIO::doUsbdbgAttrReadCpl(QByteArray &data)
+void OMVSession::doUsbdbgAttrReadCpl(QByteArray &data)
 {
     emit attribute(deserializeByte(data));
 }
 
-void OpenMVPluginIO::doUsbdbgAttrReadCpl0()
+void OMVSession::doUsbdbgAttrReadCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgAttrReadCpl1(QByteArray &data)
+void OMVSession::doUsbdbgAttrReadCpl1(QByteArray &data)
 {
     emit attribute(deserializeByte(data));
 }
 
-void OpenMVPluginIO::doUsbdbgAttrWriteCpl0()
+void OMVSession::doUsbdbgAttrWriteCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgAttrWriteCpl1()
-{
-    emit setAttrributeDone();
-}
-
-void OpenMVPluginIO::doUsbdbgAttrWriteCpl()
+void OMVSession::doUsbdbgAttrWriteCpl1()
 {
     emit setAttrributeDone();
 }
 
-void OpenMVPluginIO::doUsbdbgSysResetCpl()
+void OMVSession::doUsbdbgAttrWriteCpl()
+{
+    emit setAttrributeDone();
+}
+
+void OMVSession::doUsbdbgSysResetCpl()
 {
     emit sysResetDone();
 }
 
-void OpenMVPluginIO::doUsbdbgFbEnableCpl()
+void OMVSession::doUsbdbgFbEnableCpl()
 {
     emit fbEnableDone();
 }
 
-void OpenMVPluginIO::doUsbdbgFbEnableCpl0()
+void OMVSession::doUsbdbgFbEnableCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgFbEnableCpl1()
+void OMVSession::doUsbdbgFbEnableCpl1()
 {
     emit fbEnableDone();
 }
 
-void OpenMVPluginIO::doUsbdbgJpegEnableCpl()
+void OMVSession::doUsbdbgJpegEnableCpl()
 {
     emit jpegEnableDone();
 }
 
-void OpenMVPluginIO::doUsbdbgJpegEnableCpl0()
+void OMVSession::doUsbdbgJpegEnableCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgJpegEnableCpl1()
+void OMVSession::doUsbdbgJpegEnableCpl1()
 {
     emit jpegEnableDone();
 }
 
-void OpenMVPluginIO::doUsbdbgTxBufLenCpl(QByteArray &data)
+void OMVSession::doUsbdbgTxBufLenCpl(QByteArray &data)
 {
     int len = deserializeLong(data);
 
@@ -229,7 +229,7 @@ void OpenMVPluginIO::doUsbdbgTxBufLenCpl(QByteArray &data)
             serializeByte(buffer, __USBDBG_CMD);
             serializeByte(buffer, __USBDBG_TX_BUF);
             serializeLong(buffer, new_len);
-            m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, new_len, TX_BUF_START_DELAY, TX_BUF_END_DELAY, true, true));
+            m_postedQueue.push_front(OMVV1Command(buffer, new_len, TX_BUF_START_DELAY, TX_BUF_END_DELAY, true, true));
             m_completionQueue.insert(1, USBDBG_TX_BUF_CPL);
         }
     }
@@ -246,39 +246,39 @@ void OpenMVPluginIO::doUsbdbgTxBufLenCpl(QByteArray &data)
 
 }
 
-void OpenMVPluginIO::doUsbdbgTxBufCpl(QByteArray &data)
+void OMVSession::doUsbdbgTxBufCpl(QByteArray &data)
 {
     m_lineBuffer.append(data);
     doTxBufCpl();
 }
 
-void OpenMVPluginIO::doUsbdbgSensorIdCpl(QByteArray &data)
+void OMVSession::doUsbdbgSensorIdCpl(QByteArray &data)
 {
     m_sensorID = deserializeLong(data);
     emit sensorIdDone(QList<int>() << m_sensorID);
 }
 
-void OpenMVPluginIO::doUsbdbgTxInputCpl0()
+void OMVSession::doUsbdbgTxInputCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgTxInputCpl1()
+void OMVSession::doUsbdbgTxInputCpl1()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgTimeInputCpl0()
+void OMVSession::doUsbdbgTimeInputCpl0()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgTimeInputCpl1()
+void OMVSession::doUsbdbgTimeInputCpl1()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgGetStateCpl(QByteArray &data)
+void OMVSession::doUsbdbgGetStateCpl(QByteArray &data)
 {
     int payload_len = m_getStateVariableSize ? (m_hsOn ? GET_STATE_PAYLOAD_LEN_HS : GET_STATE_PAYLOAD_LEN_FS) : GET_STATE_PAYLOAD_LEN;
 
@@ -329,7 +329,7 @@ void OpenMVPluginIO::doUsbdbgGetStateCpl(QByteArray &data)
 
 }
 
-void OpenMVPluginIO::doUsbdbgProfileSizeCpl(QByteArray &data)
+void OMVSession::doUsbdbgProfileSizeCpl(QByteArray &data)
 {
     m_record_count = deserializeLong(data);
     m_record_size = deserializeLong(data);
@@ -352,7 +352,7 @@ void OpenMVPluginIO::doUsbdbgProfileSizeCpl(QByteArray &data)
         serializeByte(buffer, __USBDBG_CMD);
         serializeByte(buffer, __USBDBG_PROFILE_DUMP);
         serializeLong(buffer, m_record_count * m_record_size);
-        m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, m_record_count * m_record_size, PROFILE_DUMP_START_DELAY, PROFILE_DUMP_END_DELAY, true, true));
+        m_postedQueue.push_front(OMVV1Command(buffer, m_record_count * m_record_size, PROFILE_DUMP_START_DELAY, PROFILE_DUMP_END_DELAY, true, true));
         m_completionQueue.insert(1, USBDBG_PROFILE_DUMP_CPL);
     }
     else
@@ -366,7 +366,7 @@ void OpenMVPluginIO::doUsbdbgProfileSizeCpl(QByteArray &data)
 
 }
 
-void OpenMVPluginIO::doUsbdbgProfileDumpCpl(QByteArray &data)
+void OMVSession::doUsbdbgProfileDumpCpl(QByteArray &data)
 {
     typedef struct __attribute__((packed)) profile_record_raw {
         uint32_t address;
@@ -412,30 +412,30 @@ void OpenMVPluginIO::doUsbdbgProfileDumpCpl(QByteArray &data)
     emit readProfileDone(records);
 }
 
-void OpenMVPluginIO::doUsbdbgSetProfileMode0Cpl()
+void OMVSession::doUsbdbgSetProfileMode0Cpl()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgSetProfileMode1Cpl()
+void OMVSession::doUsbdbgSetProfileMode1Cpl()
 {
     emit setProfileModeDone();
 }
 
-void OpenMVPluginIO::doUsbdbgSetEvtCntr0Cpl()
+void OMVSession::doUsbdbgSetEvtCntr0Cpl()
 {
 
 }
 
-void OpenMVPluginIO::doUsbdbgSetEvtCntr1Cpl()
+void OMVSession::doUsbdbgSetEvtCntr1Cpl()
 {
     emit setEventCounterDone();
 }
 
-void OpenMVPluginIO::doUsbdbgProfileResetCpl()
+void OMVSession::doUsbdbgProfileResetCpl()
 {
     emit profileResetDone();
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

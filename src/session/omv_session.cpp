@@ -2,7 +2,7 @@
  *
  * Copyright (c) 2023-2026 OpenMV, LLC.
  *
- * OpenMVPluginIO: the camera API the application calls. Commands go in as slots and results
+ * OMVSession: the camera API the application calls. Commands go in as slots and results
  * come back as signals, over either protocol.
  * 
  * For the old (v1) protocol this object is the transaction layer: each slot builds its
@@ -20,17 +20,17 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-OpenMVPluginIO::OpenMVPluginIO(OpenMVPluginSerialPort *port, QObject *parent) : QObject(parent)
+OMVSession::OMVSession(OMVSerialThread *port, QObject *parent) : QObject(parent)
 {
     m_port = port;
 
-    connect(m_port, &OpenMVPluginSerialPort::commandResult,
-            this, &OpenMVPluginIO::commandResult);
+    connect(m_port, &OMVSerialThread::commandResult,
+            this, &OMVSession::commandResult);
 
-    m_postedQueue = QQueue<OpenMVPluginSerialPortCommand>();
+    m_postedQueue = QQueue<OMVV1Command>();
     m_completionQueue = QQueue<int>();
     m_frameSizeW = int();
     m_frameSizeH = int();
@@ -73,7 +73,7 @@ OpenMVPluginIO::OpenMVPluginIO(OpenMVPluginSerialPort *port, QObject *parent) : 
     connectV2Results();
 }
 
-void OpenMVPluginIO::command()
+void OMVSession::command()
 {
     if((!m_postedQueue.isEmpty())
     && (!m_completionQueue.isEmpty())
@@ -84,7 +84,7 @@ void OpenMVPluginIO::command()
     }
 }
 
-void OpenMVPluginIO::doFrameSizeCpl(int w, int h, int bpp)
+void OMVSession::doFrameSizeCpl(int w, int h, int bpp)
 {
     if((0 < w) && (w < 32768) && (0 < h) && (h < 32768) && (0 <= bpp) && (bpp <= (1024 * 1024 * 1024)))
     {
@@ -107,7 +107,7 @@ void OpenMVPluginIO::doFrameSizeCpl(int w, int h, int bpp)
                 serializeByte(buffer, __USBDBG_CMD);
                 serializeByte(buffer, __USBDBG_FRAME_DUMP);
                 serializeLong(buffer, new_size);
-                m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, new_size, FRAME_DUMP_START_DELAY, FRAME_DUMP_END_DELAY, true, true));
+                m_postedQueue.push_front(OMVV1Command(buffer, new_size, FRAME_DUMP_START_DELAY, FRAME_DUMP_END_DELAY, true, true));
                 m_completionQueue.insert(1, USBDBG_FRAME_DUMP_CPL);
             }
 
@@ -126,7 +126,7 @@ void OpenMVPluginIO::doFrameSizeCpl(int w, int h, int bpp)
     }
 }
 
-void OpenMVPluginIO::doTxBufCpl()
+void OMVSession::doTxBufCpl()
 {
     QByteArrayList list = m_lineBuffer.split('\n');
     m_lineBuffer = list.takeLast();
@@ -146,7 +146,7 @@ void OpenMVPluginIO::doTxBufCpl()
     emit printEmpty(m_lineBuffer.isEmpty());
 }
 
-void OpenMVPluginIO::commandResult(const OpenMVPluginSerialPortCommandResult &commandResult)
+void OMVSession::commandResult(const OMVV1CommandResult &commandResult)
 {
     if(Q_LIKELY(!m_completionQueue.isEmpty()))
     {
@@ -163,7 +163,7 @@ void OpenMVPluginIO::commandResult(const OpenMVPluginSerialPortCommandResult &co
 
 // A command's reply arrived: handle it by the completion code at the head of the queue, then
 // send the next command.
-void OpenMVPluginIO::commandSucceeded(const OpenMVPluginSerialPortCommandResult &commandResult)
+void OMVSession::commandSucceeded(const OMVV1CommandResult &commandResult)
 {
     QByteArray data = commandResult.m_data;
     m_receivedPackets++;
@@ -452,7 +452,7 @@ void OpenMVPluginIO::commandSucceeded(const OpenMVPluginSerialPortCommandResult 
     command();
 }
 
-void OpenMVPluginIO::doCheckProtocolVersionCpl(QByteArray &data)
+void OMVSession::doCheckProtocolVersionCpl(QByteArray &data)
 {
     // V1 Protocol response will be 0/1.
     // V2 Protocol response will be the proto sync.
@@ -460,7 +460,7 @@ void OpenMVPluginIO::doCheckProtocolVersionCpl(QByteArray &data)
     m_port->enableV2Protocol(m_v2ProtocolEnabled);
 }
 
-void OpenMVPluginIO::doCheckProtocolVersionCplSplit(QByteArray &data)
+void OMVSession::doCheckProtocolVersionCplSplit(QByteArray &data)
 {
     if(data.size())
     {
@@ -472,7 +472,7 @@ void OpenMVPluginIO::doCheckProtocolVersionCplSplit(QByteArray &data)
 
 }
 
-void OpenMVPluginIO::doCloseCpl()
+void OMVSession::doCloseCpl()
 {
     if(m_lineBuffer.size())
     {
@@ -494,19 +494,19 @@ void OpenMVPluginIO::doCloseCpl()
     emit closeResponse();
 }
 
-bool OpenMVPluginIO::getTimeout()
+bool OMVSession::getTimeout()
 {
     bool timeout = m_timeout;
     m_timeout = false;
     return timeout;
 }
 
-bool OpenMVPluginIO::queueisEmpty() const
+bool OMVSession::queueisEmpty() const
 {
     return m_postedQueue.isEmpty() && m_completionQueue.isEmpty();
 }
 
-bool OpenMVPluginIO::frameSizeDumpQueued() const
+bool OMVSession::frameSizeDumpQueued() const
 {
     return m_completionQueue.contains(USBDBG_FRAME_SIZE_CPL) ||
            m_completionQueue.contains(USBDBG_FRAME_DUMP_CPL) ||
@@ -514,25 +514,25 @@ bool OpenMVPluginIO::frameSizeDumpQueued() const
            m_completionQueue.contains(V2_FRAME_BUFFER_DATA_CPL);
 }
 
-bool OpenMVPluginIO::getScriptRunningQueued() const
+bool OMVSession::getScriptRunningQueued() const
 {
     return m_completionQueue.contains(USBDBG_SCRIPT_RUNNING_CPL) ||
            m_completionQueue.contains(V2_SCRIPT_RUNNING_CPL);
 }
 
-bool OpenMVPluginIO::getAttributeQueued() const
+bool OMVSession::getAttributeQueued() const
 {
     return m_completionQueue.contains(USBDBG_ATTR_READ_CPL);
 }
 
-bool OpenMVPluginIO::getTxBufferQueued() const
+bool OMVSession::getTxBufferQueued() const
 {
     return m_completionQueue.contains(USBDBG_TX_BUF_LEN_CPL) ||
            m_completionQueue.contains(USBDBG_TX_BUF_CPL) ||
            m_completionQueue.contains(V2_PRINT_DATA_CPL);
 }
 
-bool OpenMVPluginIO::getStateQueued() const
+bool OMVSession::getStateQueued() const
 {
     return m_completionQueue.contains(USBDBG_GET_STATE_CPL) ||
            m_completionQueue.contains(USBDBG_FRAME_DUMP_CPL) ||
@@ -540,34 +540,34 @@ bool OpenMVPluginIO::getStateQueued() const
            m_completionQueue.contains(V2_GET_STATE_CPL);
 }
 
-bool OpenMVPluginIO::readProfileQueued() const
+bool OMVSession::readProfileQueued() const
 {
     return m_completionQueue.contains(USBDBG_PROFILE_SIZE_CPL) ||
            m_completionQueue.contains(USBDBG_PROFILE_DUMP_CPL) ||
            m_completionQueue.contains(V2_PROFILE_DATA_CPL);
 }
 
-bool OpenMVPluginIO::getMemoryStatsQueued() const
+bool OMVSession::getMemoryStatsQueued() const
 {
     return m_completionQueue.contains(V2_MEMORY_STATS_CPL);
 }
 
-bool OpenMVPluginIO::getSystemInfoQueued() const
+bool OMVSession::getSystemInfoQueued() const
 {
     return m_completionQueue.contains(V2_SYSTEM_INFO_CPL);
 }
 
-bool OpenMVPluginIO::getProtocolStatsQueued() const
+bool OMVSession::getProtocolStatsQueued() const
 {
     return m_completionQueue.contains(V2_PROTOCOL_STATS_CPL);
 }
 
-bool OpenMVPluginIO::readChannelsQueued() const
+bool OMVSession::readChannelsQueued() const
 {
     return m_completionQueue.contains(V2_READ_CHANNELS_CPL);
 }
 
-void OpenMVPluginIO::checkProtocolVerison(bool splitCommand)
+void OMVSession::checkProtocolVerison(bool splitCommand)
 {
     // STM32 USBDBG Behavior:
     // * Entire USB transfer (up to 64 bytes) is treated as one command.
@@ -625,7 +625,7 @@ void OpenMVPluginIO::checkProtocolVerison(bool splitCommand)
         for (int i = 0, ii = buffer.size(); i < ii; i += USBDBG_LEN) {
             QByteArray part = buffer.left(USBDBG_LEN);
             buffer = buffer.mid(USBDBG_LEN);
-            m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(part,
+            m_postedQueue.enqueue(OMVV1Command(part,
                                                                 (i == (ii - USBDBG_LEN)) ? len : 0,
                                                                 SCRIPT_RUNNING_START_DELAY,
                                                                 SCRIPT_RUNNING_END_DELAY,
@@ -635,7 +635,7 @@ void OpenMVPluginIO::checkProtocolVerison(bool splitCommand)
     }
     else
     {
-        m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(buffer,
+        m_postedQueue.enqueue(OMVV1Command(buffer,
                                                             len,
                                                             SCRIPT_RUNNING_START_DELAY,
                                                             SCRIPT_RUNNING_END_DELAY,
@@ -646,7 +646,7 @@ void OpenMVPluginIO::checkProtocolVerison(bool splitCommand)
     command();
 }
 
-void OpenMVPluginIO::forceV2Protocol()
+void OMVSession::forceV2Protocol()
 {
     // For a network link the protocol is known to be V2, so skip checkProtocolVerison()'s
     // detection probe entirely -- on a lossy link that probe's 5s no-resend read_timeout stalls
@@ -656,7 +656,7 @@ void OpenMVPluginIO::forceV2Protocol()
     m_port->enableV2Protocol(true);
 }
 
-void OpenMVPluginIO::close()
+void OMVSession::close()
 {
     if (m_v2ProtocolEnabled) {
         m_completionQueue.enqueue(V2_CLOSE_CPL);
@@ -664,7 +664,7 @@ void OpenMVPluginIO::close()
         return;
     }
 
-    m_postedQueue.enqueue(OpenMVPluginSerialPortCommand(QByteArray(),
+    m_postedQueue.enqueue(OMVV1Command(QByteArray(),
                                                         int(),
                                                         int(),
                                                         int()));
@@ -672,7 +672,7 @@ void OpenMVPluginIO::close()
     command();
 }
 
-QByteArray OpenMVPluginIO::pasrsePrintData(const QByteArray &data)
+QByteArray OMVSession::pasrsePrintData(const QByteArray &data)
 {
     enum
     {
@@ -821,5 +821,5 @@ QByteArray OpenMVPluginIO::pasrsePrintData(const QByteArray &data)
     return buffer;
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv

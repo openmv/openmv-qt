@@ -3,8 +3,8 @@
  * Copyright (c) 2023-2026 OpenMV, LLC.
  */
 
-#ifndef OPENMVPLUGINIO_H
-#define OPENMVPLUGINIO_H
+#ifndef OMV_SESSION_H
+#define OMV_SESSION_H
 
 #include <QtCore>
 #include <QtGui>
@@ -13,16 +13,16 @@
 
 #include "omv_pixformat.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
-class OpenMVPluginIO : public QObject
+class OMVSession : public QObject
 {
     Q_OBJECT
 
 public:
 
-    explicit OpenMVPluginIO(OpenMVPluginSerialPort *port, QObject *parent = Q_NULLPTR);
+    explicit OMVSession(OMVSerialThread *port, QObject *parent = Q_NULLPTR);
     bool v2ProtocolEnabled() const { return m_v2ProtocolEnabled; }
     bool getTimeout();
     bool queueisEmpty() const;
@@ -85,7 +85,7 @@ public slots:
 public slots: // private
 
     void command();
-    void commandResult(const OpenMVPluginSerialPortCommandResult &commandResult);
+    void commandResult(const OMVV1CommandResult &commandResult);
     void breakUpGetAttributeCommand(bool on) { m_breakUpGetAttributeCommand = on; }
     void breakUpSetAttributeCommand(bool on) { m_breakUpSetAttributeCommand = on; }
     void breakUpFBEnable(bool on) { m_breakUpFBEnable = on; }
@@ -150,7 +150,7 @@ signals:
 private:
 
     void connectV2Results();
-    void commandSucceeded(const OpenMVPluginSerialPortCommandResult &commandResult);
+    void commandSucceeded(const OMVV1CommandResult &commandResult);
     void commandTimedOut();
 
     // The reply to each command, by its completion code.
@@ -213,8 +213,8 @@ private:
     void doTxBufCpl();
     QByteArray pasrsePrintData(const QByteArray &data);
 
-    OpenMVPluginSerialPort *m_port;
-    QQueue<OpenMVPluginSerialPortCommand> m_postedQueue;
+    OMVSerialThread *m_port;
+    QQueue<OMVV1Command> m_postedQueue;
     QQueue<int> m_completionQueue;
     int m_frameSizeW, m_frameSizeH, m_frameSizeBPP, m_mtu;
     int m_record_count, m_record_size, m_event_count;
@@ -244,7 +244,7 @@ private:
     bool m_v2ProtocolEnabled;
 };
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv
 
-#endif // OPENMVPLUGINIO_H
+#endif // OMV_SESSION_H

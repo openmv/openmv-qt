@@ -11,8 +11,8 @@
 #include "omv_crc.h"
 #include "omv_session_p.h"
 
-namespace OpenMV {
-namespace Internal {
+namespace omv {
+namespace session {
 
 static QByteArray byteSwap(QByteArray buffer, bool ok)
 {
@@ -194,5 +194,5 @@ QPixmap getImageFromData(QByteArray data, int w, int h, int bpp, bool rgb565Byte
     return pixmap;
 }
 
-} // namespace Internal
-} // namespace OpenMV
+} // namespace session
+} // namespace omv
