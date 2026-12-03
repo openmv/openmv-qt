@@ -38,6 +38,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt }}
+          # Qt 6.12's Windows packages come per toolchain; the action's default arch isn't one.
+          arch: ${{ runner.os == 'Windows' && 'win64_msvc2022_64' || '' }}
           modules: qtserialport
           cache: true
 
