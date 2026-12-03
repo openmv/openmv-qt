@@ -189,7 +189,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 Set `OMV_TEST_LOG=1` to see the library's log while they run. The tests cover every line and
-function of the library, and CI keeps it that way. For coverage, configure with
+function of the library, and CI fails below 95%. For coverage, configure with
 `-DOPENMV_QT_COVERAGE=ON`, run the tests and then
 `gcovr --filter src/ --exclude-noncode-lines build`. Another test compiles the camera agent with
 CPython, to catch a syntax error before a camera does.

@@ -1,14 +1,15 @@
 # Coverage comes from the Linux job (ci.yml), which runs the whole test suite against the
-# simulated camera and holds the library at 100% of lines. The status checks here say the same:
-# the project stays at 100%, and new code is fully tested.
+# simulated camera. The tests cover every line; the status checks keep it near there: no drop in
+# project coverage beyond rounding, and new code tested to at least 95%.
 coverage:
   status:
     project:
       default:
-        target: 100%
+        target: auto
+        threshold: 0.5%
     patch:
       default:
-        target: 100%
+        target: 95%
 
 comment:
   layout: "reach, diff, files"

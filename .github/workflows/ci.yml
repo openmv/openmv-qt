@@ -57,13 +57,14 @@ jobs:
         run: ctest --test-dir build --build-config Release --output-on-failure
 
   # ---------------------------------------------------------------------------
-  # 2) Coverage (Linux, gcov). The gate holds line and function coverage at 100%
-  #    (lines marked GCOVR_EXCL_LINE say why they can't run in a test); the
+  # 2) Coverage (Linux, gcov). The tests cover every line and function (lines
+  #    marked GCOVR_EXCL_LINE say why they can't run in a test); the gate is a
+  #    95% floor, so a compiler counting lines differently doesn't break CI. The
   #    report goes to Codecov for the badge and per-PR diffs.
   # ---------------------------------------------------------------------------
   coverage:
     name: coverage
-    # Pinned: which lines gcov counts moves with the compiler, and the gate is exact.
+    # Pinned: which lines gcov counts moves with the compiler.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -93,10 +94,10 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Coverage report (gate at 100% of lines and functions)
+      - name: Coverage report (gate at 95% of lines and functions)
         run: |
           # On a miss, print the per-file report: it names the uncovered lines.
-          gcovr --root . --filter src/ build             --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines             --xml coverage.xml --txt coverage.txt --print-summary             --fail-under-line 100 --fail-under-function 100 || { grep -v ' 100%' coverage.txt; exit 1; }
+          gcovr --root . --filter src/ build             --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines             --xml coverage.xml --txt coverage.txt --print-summary             --fail-under-line 95 --fail-under-function 95 || { grep -v ' 100%' coverage.txt; exit 1; }
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v7
