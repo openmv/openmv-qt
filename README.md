@@ -184,8 +184,8 @@ thing each, the same commands as the openmv Python package.
 `OpenMVQt::session` (`src/session`) is what the OpenMV IDE runs a camera with, moved here from the
 IDE as it was. It links the protocol library and adds a thread and an asynchronous API: commands in
 as slots, results out as signals. It also speaks the old (v1) protocol, for cameras with firmware
-from before v2. Its tests run it against simulated v1 and v2 cameras over a local TCP port; they
-don't cover all of it yet.
+from before v2. Its tests run it against simulated v1 and v2 cameras over a local TCP port, and
+cover about 91% of it; most of the rest needs a real serial port.
 
 | | |
 |---|---|

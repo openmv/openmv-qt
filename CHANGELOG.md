@@ -13,8 +13,9 @@ All notable changes to this project are documented here. The format follows
   `omv::session`), with their sources split by what each part does and the old (v1) protocol in
   `v1/`, and its long functions cut into named steps. No logic changes beyond the fixes below.
 - Tests for the session layer: it runs, with its real thread and queue, against simulated v1 and
-  v2 cameras on a local TCP port. They cover about 70% of its lines so far; the coverage gate
-  still measures `src/protocol` only.
+  v2 cameras (and a v1 bootloader) on a local TCP port. They cover about 91% of its lines; the
+  rest needs a real serial port, or is disabled code. The coverage gate still measures
+  `src/protocol` only.
 
 ### Fixed
 
