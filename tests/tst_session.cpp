@@ -10,6 +10,7 @@
 
 #include "fakedevice.h"
 #include "fakeserver.h"
+#include "fakev1bootloader.h"
 #include "fakev1device.h"
 #include "omv_constants.h"
 #include "omv_debug.h"
@@ -115,6 +116,7 @@ struct Rig
 
 using V1 = Rig<FakeV1Device>;
 using V2 = Rig<FakeDevice>;
+using Bootloader = Rig<FakeV1Bootloader>;
 
 } // namespace
 
@@ -159,6 +161,22 @@ void commandRows()
 }
 
 // Issue the command and wait until everything it queued has completed.
+// The v1 serial bootloader's commands.
+void bootloaderRows()
+{
+    QTest::addColumn<Command>("command");
+    auto row = [](const char *name, Command c) { QTest::newRow(name) << c; };
+    row("bootloaderStart", [](OMVSession *io) { io->bootloaderStart(); });
+    row("bootloaderReset", [](OMVSession *io) { io->bootloaderReset(); });
+    row("bootloaderQuery", [](OMVSession *io) { io->bootloaderQuery(); });
+    row("flashErase", [](OMVSession *io) { io->flashErase(4); });
+    row("flashWrite", [](OMVSession *io) { io->flashWrite(QByteArray(56, 'f')); });
+    row("bootloaderQSPIFErase", [](OMVSession *io) { io->bootloaderQSPIFErase(2); });
+    row("bootloaderQSPIFWrite", [](OMVSession *io) { io->bootloaderQSPIFWrite(QByteArray(56, 'q')); });
+    row("bootloaderQSPIFLayout", [](OMVSession *io) { io->bootloaderQSPIFLayout(); });
+    row("bootloaderQSPIFMemtest", [](OMVSession *io) { io->bootloaderQSPIFMemtest(); });
+}
+
 bool run(OMVSession *io, const Command &command)
 {
     QSignalSpy emptied(io, &OMVSession::queueEmpty);
@@ -966,6 +984,192 @@ private slots:
         r.io->scriptExec("print(1)\n");
         QVERIFY(started.wait(30000));
         QVERIFY(r.io->getTimeout());
+    }
+
+    // ---- the v1 bootloader's commands ----------------------------------------------------
+
+    void bootloaderCommands()
+    {
+        Bootloader r;
+        QVERIFY(r.open());
+
+        QSignalSpy started(r.io, &OMVSession::gotBootloaderStart);
+        r.io->bootloaderStart();
+        QVERIFY(started.wait(3000));
+        QCOMPARE(started.at(0).at(0).toBool(), true);
+        QCOMPARE(started.at(0).at(1).toInt(), V2_BOOTLDR);
+
+        QSignalSpy query(r.io, &OMVSession::bootloaderQueryDone);
+        r.io->bootloaderQuery();
+        QVERIFY(query.wait(3000));
+        QCOMPARE(query.at(0), QVariantList({1, 4, 11}));
+
+        QSignalSpy erased(r.io, &OMVSession::flashEraseDone);
+        r.io->flashErase(5);
+        QVERIFY(erased.wait(3000));
+        QCOMPARE(erased.at(0).at(0).toBool(), true);
+
+        QSignalSpy written(r.io, &OMVSession::flashWriteDone);
+        r.io->flashWrite(QByteArray(56, 'f'));
+        QVERIFY(written.wait(3000));
+        QCOMPARE(written.at(0).at(0).toBool(), true);
+
+        QSignalSpy qErased(r.io, &OMVSession::bootloaderQSPIFEraseDone);
+        r.io->bootloaderQSPIFErase(2);
+        QVERIFY(qErased.wait(3000));
+
+        QSignalSpy qWritten(r.io, &OMVSession::bootloaderQSPIFWriteDone);
+        r.io->bootloaderQSPIFWrite(QByteArray(56, 'q'));
+        QVERIFY(qWritten.wait(3000));
+
+        QSignalSpy layout(r.io, &OMVSession::bootloaderQSPIFLayoutDone);
+        r.io->bootloaderQSPIFLayout();
+        QVERIFY(layout.wait(3000));
+        QCOMPARE(layout.at(0), QVariantList({0, 256, 4096}));
+
+        QSignalSpy memtest(r.io, &OMVSession::bootloaderQSPIFMemtestDone);
+        r.io->bootloaderQSPIFMemtest();
+        QVERIFY(memtest.wait(3000));
+        QCOMPARE(memtest.at(0).at(0).toBool(), true);
+
+        QSignalSpy reset(r.io, &OMVSession::bootloaderResetDone);
+        r.io->bootloaderReset();
+        QVERIFY(reset.wait(3000));
+        QCOMPARE(reset.at(0).at(0).toBool(), true);
+
+        QTest::qWait(50); // the writes have no reply: let the last ones arrive
+        QCOMPARE(r.dev.erased, QList<uint32_t>({5}));
+        QCOMPARE(r.dev.written, QByteArray(56, 'f'));
+        QCOMPARE(r.dev.qspifErased, QList<uint32_t>({2}));
+        QCOMPARE(r.dev.qspifWritten, QByteArray(56, 'q'));
+        QVERIFY(r.dev.resetRequested);
+    }
+
+    // A bootloader that doesn't know itself: the start is reported as failed, with what it said.
+    void bootloaderWithAnUnknownVersion()
+    {
+        Bootloader r;
+        r.dev.version = 0x12345678;
+        QVERIFY(r.open());
+        QSignalSpy started(r.io, &OMVSession::gotBootloaderStart);
+        r.io->bootloaderStart();
+        QVERIFY(started.wait(3000));
+        QCOMPARE(started.at(0).at(0).toBool(), false);
+        QCOMPARE(started.at(0).at(1).toInt(), 0x12345678);
+    }
+
+    void bootloaderFastMode_data()
+    {
+        QTest::addColumn<bool>("highSpeed");
+        QTest::newRow("full speed") << false;
+        QTest::newRow("high speed") << true;
+    }
+
+    // In fast mode an erase is padded to a full chunk and ends with a QUERY, whose answer is what
+    // the host waits for; the chunk is sized for the USB speed.
+    void bootloaderFastMode()
+    {
+        QFETCH(bool, highSpeed);
+        Bootloader r;
+        QVERIFY(r.open());
+        r.io->bootloaderFastMode(true);
+        r.io->bootloaderHS(highSpeed);
+        const int chunk = highSpeed ? HS_CHUNK_SIZE : FS_CHUNK_SIZE;
+
+        QSignalSpy erased(r.io, &OMVSession::flashEraseDone);
+        r.io->flashErase(7);
+        QVERIFY(erased.wait(3000));
+        QCOMPARE(r.dev.erased, QList<uint32_t>({7}));
+        QCOMPARE(r.dev.packetSizes.last(), qsizetype(4 + 4 + (chunk - 4) + 4));
+
+        QSignalSpy qErased(r.io, &OMVSession::bootloaderQSPIFEraseDone);
+        r.io->bootloaderQSPIFErase(3);
+        QVERIFY(qErased.wait(3000));
+        QCOMPARE(r.dev.qspifErased, QList<uint32_t>({3}));
+
+        QSignalSpy written(r.io, &OMVSession::flashWriteDone);
+        r.io->flashWrite(QByteArray(chunk, 'f'));
+        QVERIFY(written.wait(3000));
+        QSignalSpy qWritten(r.io, &OMVSession::bootloaderQSPIFWriteDone);
+        r.io->bootloaderQSPIFWrite(QByteArray(chunk, 'q'));
+        QVERIFY(qWritten.wait(3000));
+        QTest::qWait(50);
+        QCOMPARE(r.dev.written.left(chunk), QByteArray(chunk, 'f'));
+        QCOMPARE(r.dev.qspifWritten.left(chunk), QByteArray(chunk, 'q'));
+    }
+
+    void bootloaderCommandsOnASilentBootloader_data() { bootloaderRows(); }
+
+    // A bootloader that has stopped answering: every command completes, and the ones that wait
+    // for an answer fail with the timeout flag.
+    void bootloaderCommandsOnASilentBootloader()
+    {
+        QFETCH(Command, command);
+        Bootloader r;
+        QVERIFY(r.open());
+        r.camera([](FakeV1Bootloader &d) { d.silent = true; });
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        r.io->getTimeout();
+    }
+
+    void bootloaderCommandsOverV2_data() { bootloaderRows(); }
+
+    // The serial bootloader is a v1 thing: in v2 mode its commands report failure, unasked.
+    void bootloaderCommandsOverV2()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        QVERIFY(r.connect());
+        const int before = r.dev.received;
+        command(r.io);
+        QTest::qWait(50);
+        QVERIFY(r.io->queueisEmpty());
+        QCOMPARE(r.dev.received, before); // nothing was sent
+    }
+
+    // ---- with the port gone ----------------------------------------------------------------
+
+    // After a v1 command times out the port is dropped. Every command after that fails at once,
+    // with its failure value and the timeout flag -- camera commands and bootloader commands.
+    void v1CommandsWithoutAPort_data()
+    {
+        commandRows();
+        auto row = [](const char *name, Command c) { QTest::newRow(name) << c; };
+        row("bootloaderStart", [](OMVSession *io) { io->bootloaderStart(); });
+        row("bootloaderReset", [](OMVSession *io) { io->bootloaderReset(); });
+        row("bootloaderQuery", [](OMVSession *io) { io->bootloaderQuery(); });
+        row("flashErase", [](OMVSession *io) { io->flashErase(4); });
+        row("flashWrite", [](OMVSession *io) { io->flashWrite(QByteArray(56, 'f')); });
+        row("bootloaderQSPIFErase", [](OMVSession *io) { io->bootloaderQSPIFErase(2); });
+        row("bootloaderQSPIFWrite", [](OMVSession *io) { io->bootloaderQSPIFWrite(QByteArray(56, 'q')); });
+        row("bootloaderQSPIFLayout", [](OMVSession *io) { io->bootloaderQSPIFLayout(); });
+        row("bootloaderQSPIFMemtest", [](OMVSession *io) { io->bootloaderQSPIFMemtest(); });
+        row("learnMTU", [](OMVSession *io) { io->learnMTU(); });
+    }
+
+    void v1CommandsWithoutAPort()
+    {
+        QFETCH(Command, command);
+        V1 r;
+        QVERIFY(r.connect());
+        r.io->breakUpGetAttributeCommand(true);
+        r.io->breakUpSetAttributeCommand(true);
+        r.io->breakUpFBEnable(true);
+        r.io->breakUpJPEGEnable(true);
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getScriptRunning(); })); // times out: port dropped
+        QVERIFY(r.io->getTimeout());
+
+        const qsizetype sent = r.dev.opcodes.size();
+        QSignalSpy emptied(r.io, &OMVSession::queueEmpty);
+        command(r.io);
+        // (The commands that only exist in v2 queue nothing on v1: they answer with a default.)
+        const bool queued = !r.io->queueisEmpty();
+        QVERIFY(!queued || emptied.wait(8000) || r.io->queueisEmpty());
+        QVERIFY(r.io->queueisEmpty());
+        QCOMPARE(r.io->getTimeout(), queued);
+        QCOMPARE(r.dev.opcodes.size(), sent); // nothing reached the camera
     }
 };
 

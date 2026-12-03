@@ -7,6 +7,7 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 # The simulated camera, shared by the tests.
 add_library(openmv-qt-fakes STATIC
     fakedevice.cpp fakedevice.h fakeport.h
+    fakev1bootloader.h
     fakev1device.cpp fakev1device.h
     fakeserver.h)
 target_link_libraries(openmv-qt-fakes PUBLIC openmv-qt Qt6::Network)
@@ -39,3 +40,7 @@ endif()
 # The session layer's tests run it against the fake cameras over TCP.
 target_link_libraries(tst_session PRIVATE openmv-qt-session)
 target_link_libraries(tst_pixformat PRIVATE openmv-qt-session)
+
+# The session suite runs hundreds of cases through real threads and sockets, several of them
+# waiting out a timeout.
+set_tests_properties(session session_quiet PROPERTIES TIMEOUT 900)
