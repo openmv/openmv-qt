@@ -19,6 +19,7 @@
 #include "omv_usb_packet_sizes.h"
 #include "omv_v1_constants.h"
 #include "omv_v1_bootloader_constants.h"
+#include "omv_serialize.h"
 
 namespace OpenMV {
 namespace Internal {
@@ -45,14 +46,6 @@ typedef struct profile_record {
     uint64_t total_cycles;
     QList<uint64_t> events;
 } profile_record_t;
-
-void serializeByte(QByteArray &buffer, int value); // LittleEndian
-void serializeWord(QByteArray &buffer, int value); // LittleEndian
-void serializeLong(QByteArray &buffer, int value); // LittleEndian
-
-int deserializeByte(QByteArray &buffer); // LittleEndian
-int deserializeWord(QByteArray &buffer); // LittleEndian
-int deserializeLong(QByteArray &buffer); // LittleEndian
 
 bool isTouchToReset(const QJsonDocument &settings, const MyQSerialPortInfo &port);
 
