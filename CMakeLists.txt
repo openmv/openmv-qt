@@ -128,6 +128,7 @@ set(OPENMV_QT_SESSION_SOURCES
     src/session/v1/omv_v1_serial.cpp
     src/session/v1/omv_v1_serial_bootloader.cpp
     src/session/v1/omv_v1_session_bootloader.cpp
+    src/session/v1/omv_v1_session_replies.cpp
 )
 
 add_library(openmv-qt-session ${OPENMV_QT_SESSION_SOURCES} ${OPENMV_QT_SESSION_HEADERS})

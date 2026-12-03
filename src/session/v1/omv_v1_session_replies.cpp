@@ -1,0 +1,441 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * Copyright (c) 2023-2026 OpenMV, LLC.
+ *
+ * OpenMVPluginIO's handling of each reply in the old (v1) protocol: one function per
+ * completion code, called from commandSucceeded().
+ */
+
+#include "omv_session.h"
+#include "omv_constants.h"
+
+#include "omv_crc.h"
+#include "omv_session_p.h"
+
+namespace OpenMV {
+namespace Internal {
+
+void OpenMVPluginIO::doUsbdbgFwVersionCpl(QByteArray &data)
+{
+    // The optimizer will mess up the order if executed in emit.
+    m_firmwareMajor = deserializeLong(data);
+    m_firmwareMinor = deserializeLong(data);
+    m_firmwarePatch = deserializeLong(data);
+    emit firmwareVersion(m_firmwareMajor, m_firmwareMinor, m_firmwarePatch);
+}
+
+void OpenMVPluginIO::doUsbdbgFrameSizeCpl(QByteArray &data)
+{
+    // The optimizer will mess up the order if executed in doFrameSizeCpl.
+    int w = deserializeLong(data);
+    int h = deserializeLong(data);
+    int bpp = deserializeLong(data);
+    doFrameSizeCpl(w, h, bpp);
+}
+
+void OpenMVPluginIO::doUsbdbgFrameDumpCpl(QByteArray &data)
+{
+    m_pixelBuffer.append(data);
+
+    int size = getImageSize(m_frameSizeW, m_frameSizeH, m_frameSizeBPP, m_newPixformat, PIXFORMAT_JPEG);
+
+    if(m_pixelBuffer.size() >= size) // Works for PNG too.
+    {
+        m_pixelBuffer.chop(m_pixelBuffer.size() - size);
+
+        QPixmap pixmap = getImageFromData(m_pixelBuffer, m_frameSizeW, m_frameSizeH, m_frameSizeBPP, m_rgb565ByteReversed, m_newPixformat, PIXFORMAT_JPEG); // Works for PNG too.
+        bool null = pixmap.isNull();
+
+        if(!null)
+        {
+            emit frameBufferData(pixmap);
+            m_receivedImages++;
+        }
+
+        m_frameSizeW = int();
+        m_frameSizeH = int();
+        m_frameSizeBPP = int();
+        m_pixelBuffer.clear();
+        emit frameBufferEmpty(null);
+    }
+    // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
+    //
+    // else
+    // {
+    //     QByteArray buffer;
+    //     serializeByte(buffer, __USBDBG_CMD);
+    //     serializeByte(buffer, __USBDBG_FRAME_DUMP);
+    //     serializeLong(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN);
+    //     m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN, FRAME_DUMP_UNLOCK_START_DELAY, FRAME_DUMP_UNLOCK_END_DELAY));
+    //     m_completionQueue.insert(1, USBDBG_FRAME_DUMP_UNLOCK_CPL);
+    // }
+    //
+    // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
+    else
+    {
+        m_frameSizeW = int();
+        m_frameSizeH = int();
+        m_frameSizeBPP = int();
+        m_pixelBuffer.clear();
+        emit frameBufferEmpty(true);
+    }
+
+}
+
+void OpenMVPluginIO::doUsbdbgFrameDumpUnlockCpl()
+{
+    m_frameSizeW = int();
+    m_frameSizeH = int();
+    m_frameSizeBPP = int();
+    m_pixelBuffer.clear();
+    emit frameBufferEmpty(true);
+}
+
+void OpenMVPluginIO::doUsbdbgArchStrCpl(QByteArray &data)
+{
+    m_archString = QString::fromUtf8(data.append('\0').split(0).takeFirst());
+    emit archString(m_archString);
+}
+
+void OpenMVPluginIO::doUsbdbgLearnMtuCpl(QByteArray &data)
+{
+    m_mtu = deserializeLong(data);
+    emit learnedMTU(true);
+}
+
+void OpenMVPluginIO::doUsbdbgScriptExecCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgScriptExecCpl1()
+{
+    emit scriptExecDone();
+}
+
+void OpenMVPluginIO::doUsbdbgScriptStopCpl()
+{
+    emit scriptStopDone();
+}
+
+void OpenMVPluginIO::doUsbdbgScriptRunningCpl(QByteArray &data)
+{
+    emit scriptRunning(deserializeLong(data));
+}
+
+void OpenMVPluginIO::doUsbdbgTemplateSaveCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgTemplateSaveCpl1()
+{
+    emit templateSaveDone();
+}
+
+void OpenMVPluginIO::doUsbdbgDescriptorSaveCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgDescriptorSaveCpl1()
+{
+    emit descriptorSaveDone();
+}
+
+void OpenMVPluginIO::doUsbdbgAttrReadCpl(QByteArray &data)
+{
+    emit attribute(deserializeByte(data));
+}
+
+void OpenMVPluginIO::doUsbdbgAttrReadCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgAttrReadCpl1(QByteArray &data)
+{
+    emit attribute(deserializeByte(data));
+}
+
+void OpenMVPluginIO::doUsbdbgAttrWriteCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgAttrWriteCpl1()
+{
+    emit setAttrributeDone();
+}
+
+void OpenMVPluginIO::doUsbdbgAttrWriteCpl()
+{
+    emit setAttrributeDone();
+}
+
+void OpenMVPluginIO::doUsbdbgSysResetCpl()
+{
+    emit sysResetDone();
+}
+
+void OpenMVPluginIO::doUsbdbgFbEnableCpl()
+{
+    emit fbEnableDone();
+}
+
+void OpenMVPluginIO::doUsbdbgFbEnableCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgFbEnableCpl1()
+{
+    emit fbEnableDone();
+}
+
+void OpenMVPluginIO::doUsbdbgJpegEnableCpl()
+{
+    emit jpegEnableDone();
+}
+
+void OpenMVPluginIO::doUsbdbgJpegEnableCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgJpegEnableCpl1()
+{
+    emit jpegEnableDone();
+}
+
+void OpenMVPluginIO::doUsbdbgTxBufLenCpl(QByteArray &data)
+{
+    int len = deserializeLong(data);
+
+    if(len)
+    {
+        // If we dump a multiple of the bulk packet size (64/512 bytes) this results in a ZLP
+        // packet being sent from TinyUSB... Which messes up our synchronization with the camera
+        // as we will issue the next command before the ZLP has been received.
+        if (!(len % (m_hsOn ? HS_EP_SIZE : FS_EP_SIZE)))
+        {
+            len -= 1; // Remove 1 byte to ensure we don't have ZLP packet issues.
+        }
+
+        for(int i = 0, j = (len + m_mtu - 1) / m_mtu; i < j; i++)
+        {
+            int new_len = qMin(len - ((j - 1 - i) * m_mtu), m_mtu);
+            QByteArray buffer;
+            serializeByte(buffer, __USBDBG_CMD);
+            serializeByte(buffer, __USBDBG_TX_BUF);
+            serializeLong(buffer, new_len);
+            m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, new_len, TX_BUF_START_DELAY, TX_BUF_END_DELAY, true, true));
+            m_completionQueue.insert(1, USBDBG_TX_BUF_CPL);
+        }
+    }
+    else if(m_lineBuffer.size())
+    {
+        emit printData(pasrsePrintData(m_lineBuffer));
+        m_lineBuffer.clear();
+        emit printEmpty(true);
+    }
+    else
+    {
+        emit printEmpty(true);
+    }
+
+}
+
+void OpenMVPluginIO::doUsbdbgTxBufCpl(QByteArray &data)
+{
+    m_lineBuffer.append(data);
+    doTxBufCpl();
+}
+
+void OpenMVPluginIO::doUsbdbgSensorIdCpl(QByteArray &data)
+{
+    m_sensorID = deserializeLong(data);
+    emit sensorIdDone(QList<int>() << m_sensorID);
+}
+
+void OpenMVPluginIO::doUsbdbgTxInputCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgTxInputCpl1()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgTimeInputCpl0()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgTimeInputCpl1()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgGetStateCpl(QByteArray &data)
+{
+    int payload_len = m_getStateVariableSize ? (m_hsOn ? GET_STATE_PAYLOAD_LEN_HS : GET_STATE_PAYLOAD_LEN_FS) : GET_STATE_PAYLOAD_LEN;
+
+    if (data.size() == payload_len)
+    {
+        int flags = deserializeLong(data);
+        int w = deserializeLong(data);
+        int h = deserializeLong(data);
+        int bpp = deserializeLong(data);
+
+        emit scriptRunning(flags & __USBDBG_GET_STATE_FLAGS_SCRIPT);
+
+        if(flags & __USBDBG_GET_STATE_FLAGS_TEXT)
+        {
+            m_lineBuffer.append(data.append('\0').split(0).takeFirst());
+            doTxBufCpl();
+        }
+        else if(m_lineBuffer.size())
+        {
+            emit printData(pasrsePrintData(m_lineBuffer));
+            m_lineBuffer.clear();
+            emit printEmpty(true);
+        }
+        else
+        {
+            emit printEmpty(true);
+        }
+
+        if(flags & __USBDBG_GET_STATE_FLAGS_FRAME)
+        {
+            doFrameSizeCpl(w, h, bpp);
+        }
+        else
+        {
+            emit frameBufferEmpty(true);
+        }
+
+        m_profileEnabled = !!(flags & __USBDBG_GET_STATE_FLAGS_PROFILE);
+        m_hasPMU = m_profileEnabled && (flags & __USBDBG_GET_STATE_FLAGS_HAS_PMU);
+    }
+    else if(m_lineBuffer.size())
+    {
+        emit printData(pasrsePrintData(m_lineBuffer));
+        m_lineBuffer.clear();
+    }
+
+    emit getStateDone();
+
+}
+
+void OpenMVPluginIO::doUsbdbgProfileSizeCpl(QByteArray &data)
+{
+    m_record_count = deserializeLong(data);
+    m_record_size = deserializeLong(data);
+    m_event_count = deserializeLong(data);
+
+    if(m_record_count)
+    {
+        // If we dump a multiple of the bulk packet size (64/512 bytes) this results in a ZLP
+        // packet being sent from TinyUSB... Which messes up our synchronization with the camera
+        // as we will issue the next command before the ZLP has been received.
+        if (!((m_record_count * m_record_size) % (m_hsOn ? HS_EP_SIZE : FS_EP_SIZE)))
+        {
+            m_record_count--; // Drop the last record to ensure we don't have ZLP packet issues.
+        }
+    }
+
+    if(m_record_count)
+    {
+        QByteArray buffer;
+        serializeByte(buffer, __USBDBG_CMD);
+        serializeByte(buffer, __USBDBG_PROFILE_DUMP);
+        serializeLong(buffer, m_record_count * m_record_size);
+        m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, m_record_count * m_record_size, PROFILE_DUMP_START_DELAY, PROFILE_DUMP_END_DELAY, true, true));
+        m_completionQueue.insert(1, USBDBG_PROFILE_DUMP_CPL);
+    }
+    else
+    {
+        m_record_count = int();
+        m_record_size = int();
+        m_event_count = int();
+        QList<profile_record_t> records;
+        emit readProfileDone(records);
+    }
+
+}
+
+void OpenMVPluginIO::doUsbdbgProfileDumpCpl(QByteArray &data)
+{
+    typedef struct __attribute__((packed)) profile_record_raw {
+        uint32_t address;
+        uint32_t caller;
+        uint32_t call_count;
+        uint32_t min_ticks;
+        uint32_t max_ticks;
+        uint64_t total_ticks;
+        uint64_t total_cycles;
+        uint64_t events[];
+        // uint32_t spacing
+    } profile_record_raw_t;
+
+    QList<profile_record_t> records;
+
+    int raw_record_size = sizeof(profile_record_raw_t) + (m_event_count * sizeof(uint64_t)) + sizeof(uint32_t);
+    int max_valid_record_count = data.size() / raw_record_size;
+
+    for (int i = 0; i < max_valid_record_count; i++)
+    {
+        profile_record_raw_t *raw = (profile_record_raw_t *) (data.data() + (i * raw_record_size));
+        profile_record_t record;
+
+        record.address = raw->address;
+        record.caller = raw->caller;
+        record.call_count = raw->call_count;
+        record.min_ticks = raw->min_ticks;
+        record.max_ticks = raw->max_ticks;
+        record.total_ticks = raw->total_ticks;
+        record.total_cycles = raw->total_cycles;
+
+        for (int j = 0; j < m_event_count; j++)
+        {
+            record.events.append(raw->events[j]);
+        }
+
+        records.append(record);
+    }
+
+    m_record_count = int();
+    m_record_size = int();
+    m_event_count = int();
+    emit readProfileDone(records);
+}
+
+void OpenMVPluginIO::doUsbdbgSetProfileMode0Cpl()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgSetProfileMode1Cpl()
+{
+    emit setProfileModeDone();
+}
+
+void OpenMVPluginIO::doUsbdbgSetEvtCntr0Cpl()
+{
+
+}
+
+void OpenMVPluginIO::doUsbdbgSetEvtCntr1Cpl()
+{
+    emit setEventCounterDone();
+}
+
+void OpenMVPluginIO::doUsbdbgProfileResetCpl()
+{
+    emit profileResetDone();
+}
+
+} // namespace Internal
+} // namespace OpenMV

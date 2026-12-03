@@ -396,875 +396,694 @@ void OpenMVPluginIO::commandResult(const OpenMVPluginSerialPortCommandResult &co
     {
         if(commandResult.m_ok)
         {
-            QByteArray data = commandResult.m_data;
-            m_receivedPackets++;
-
-            switch(m_completionQueue.head())
-            {
-                case CHECK_PROTOCOL_VERSION_CPL:
-                {
-                    // V1 Protocol response will be 0/1.
-                    // V2 Protocol response will be the proto sync.
-                    m_v2ProtocolEnabled = deserializeWord(data) == OMVProto::SYNC_WORD;
-                    m_port->enableV2Protocol(m_v2ProtocolEnabled);
-                    break;
-                }
-                case CHECK_PROTOCOL_VERSION_CPL_SPLIT:
-                {
-                    if(data.size())
-                    {
-                        // V1 Protocol response will be 0/1.
-                        // V2 Protocol response will be the proto sync.
-                        m_v2ProtocolEnabled = deserializeWord(data) == OMVProto::SYNC_WORD;
-                        m_port->enableV2Protocol(m_v2ProtocolEnabled);
-                    }
-
-                    break;
-                }
-                case USBDBG_FW_VERSION_CPL:
-                {
-                    // The optimizer will mess up the order if executed in emit.
-                    m_firmwareMajor = deserializeLong(data);
-                    m_firmwareMinor = deserializeLong(data);
-                    m_firmwarePatch = deserializeLong(data);
-                    emit firmwareVersion(m_firmwareMajor, m_firmwareMinor, m_firmwarePatch);
-                    break;
-                }
-                case USBDBG_FRAME_SIZE_CPL:
-                {
-                    // The optimizer will mess up the order if executed in doFrameSizeCpl.
-                    int w = deserializeLong(data);
-                    int h = deserializeLong(data);
-                    int bpp = deserializeLong(data);
-                    doFrameSizeCpl(w, h, bpp);
-                    break;
-                }
-                case USBDBG_FRAME_DUMP_CPL:
-                {
-                    m_pixelBuffer.append(data);
-
-                    int size = getImageSize(m_frameSizeW, m_frameSizeH, m_frameSizeBPP, m_newPixformat, PIXFORMAT_JPEG);
-
-                    if(m_pixelBuffer.size() >= size) // Works for PNG too.
-                    {
-                        m_pixelBuffer.chop(m_pixelBuffer.size() - size);
-
-                        QPixmap pixmap = getImageFromData(m_pixelBuffer, m_frameSizeW, m_frameSizeH, m_frameSizeBPP, m_rgb565ByteReversed, m_newPixformat, PIXFORMAT_JPEG); // Works for PNG too.
-                        bool null = pixmap.isNull();
-
-                        if(!null)
-                        {
-                            emit frameBufferData(pixmap);
-                            m_receivedImages++;
-                        }
-
-                        m_frameSizeW = int();
-                        m_frameSizeH = int();
-                        m_frameSizeBPP = int();
-                        m_pixelBuffer.clear();
-                        emit frameBufferEmpty(null);
-                    }
-                    // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
-                    //
-                    // else
-                    // {
-                    //     QByteArray buffer;
-                    //     serializeByte(buffer, __USBDBG_CMD);
-                    //     serializeByte(buffer, __USBDBG_FRAME_DUMP);
-                    //     serializeLong(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN);
-                    //     m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, FRAME_DUMP_UNLOCK_RESPONSE_LEN, FRAME_DUMP_UNLOCK_START_DELAY, FRAME_DUMP_UNLOCK_END_DELAY));
-                    //     m_completionQueue.insert(1, USBDBG_FRAME_DUMP_UNLOCK_CPL);
-                    // }
-                    //
-                    // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
-                    else
-                    {
-                        m_frameSizeW = int();
-                        m_frameSizeH = int();
-                        m_frameSizeBPP = int();
-                        m_pixelBuffer.clear();
-                        emit frameBufferEmpty(true);
-                    }
-
-                    break;
-                }
-                case USBDBG_FRAME_DUMP_UNLOCK_CPL:
-                {
-                    m_frameSizeW = int();
-                    m_frameSizeH = int();
-                    m_frameSizeBPP = int();
-                    m_pixelBuffer.clear();
-                    emit frameBufferEmpty(true);
-                    break;
-                }
-                case USBDBG_ARCH_STR_CPL:
-                {
-                    m_archString = QString::fromUtf8(data.append('\0').split(0).takeFirst());
-                    emit archString(m_archString);
-                    break;
-                }
-                case USBDBG_LEARN_MTU_CPL:
-                {
-                    m_mtu = deserializeLong(data);
-                    emit learnedMTU(true);
-                    break;
-                }
-                case USBDBG_SCRIPT_EXEC_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_SCRIPT_EXEC_CPL_1:
-                {
-                    emit scriptExecDone();
-                    break;
-                }
-                case USBDBG_SCRIPT_STOP_CPL:
-                {
-                    emit scriptStopDone();
-                    break;
-                }
-                case USBDBG_SCRIPT_RUNNING_CPL:
-                {
-                    emit scriptRunning(deserializeLong(data));
-                    break;
-                }
-                case USBDBG_TEMPLATE_SAVE_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_TEMPLATE_SAVE_CPL_1:
-                {
-                    emit templateSaveDone();
-                    break;
-                }
-                case USBDBG_DESCRIPTOR_SAVE_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_DESCRIPTOR_SAVE_CPL_1:
-                {
-                    emit descriptorSaveDone();
-                    break;
-                }
-                case USBDBG_ATTR_READ_CPL:
-                {
-                    emit attribute(deserializeByte(data));
-                    break;
-                }
-                case USBDBG_ATTR_READ_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_ATTR_READ_CPL_1:
-                {
-                    emit attribute(deserializeByte(data));
-                    break;
-                }
-                case USBDBG_ATTR_WRITE_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_ATTR_WRITE_CPL_1:
-                {
-                    emit setAttrributeDone();
-                    break;
-                }
-                case USBDBG_ATTR_WRITE_CPL:
-                {
-                    emit setAttrributeDone();
-                    break;
-                }
-                case USBDBG_SYS_RESET_CPL:
-                {
-                    emit sysResetDone();
-                    break;
-                }
-                case USBDBG_FB_ENABLE_CPL:
-                {
-                    emit fbEnableDone();
-                    break;
-                }
-                case USBDBG_FB_ENABLE_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_FB_ENABLE_CPL_1:
-                {
-                    emit fbEnableDone();
-                    break;
-                }
-                case USBDBG_JPEG_ENABLE_CPL:
-                {
-                    emit jpegEnableDone();
-                    break;
-                }
-                case USBDBG_JPEG_ENABLE_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_JPEG_ENABLE_CPL_1:
-                {
-                    emit jpegEnableDone();
-                    break;
-                }
-                case USBDBG_TX_BUF_LEN_CPL:
-                {
-                    int len = deserializeLong(data);
-
-                    if(len)
-                    {
-                        // If we dump a multiple of the bulk packet size (64/512 bytes) this results in a ZLP
-                        // packet being sent from TinyUSB... Which messes up our synchronization with the camera
-                        // as we will issue the next command before the ZLP has been received.
-                        if (!(len % (m_hsOn ? HS_EP_SIZE : FS_EP_SIZE)))
-                        {
-                            len -= 1; // Remove 1 byte to ensure we don't have ZLP packet issues.
-                        }
-
-                        for(int i = 0, j = (len + m_mtu - 1) / m_mtu; i < j; i++)
-                        {
-                            int new_len = qMin(len - ((j - 1 - i) * m_mtu), m_mtu);
-                            QByteArray buffer;
-                            serializeByte(buffer, __USBDBG_CMD);
-                            serializeByte(buffer, __USBDBG_TX_BUF);
-                            serializeLong(buffer, new_len);
-                            m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, new_len, TX_BUF_START_DELAY, TX_BUF_END_DELAY, true, true));
-                            m_completionQueue.insert(1, USBDBG_TX_BUF_CPL);
-                        }
-                    }
-                    else if(m_lineBuffer.size())
-                    {
-                        emit printData(pasrsePrintData(m_lineBuffer));
-                        m_lineBuffer.clear();
-                        emit printEmpty(true);
-                    }
-                    else
-                    {
-                        emit printEmpty(true);
-                    }
-
-                    break;
-                }
-                case USBDBG_TX_BUF_CPL:
-                {
-                    m_lineBuffer.append(data);
-                    doTxBufCpl();
-                    break;
-                }
-                case USBDBG_SENSOR_ID_CPL:
-                {
-                    m_sensorID = deserializeLong(data);
-                    emit sensorIdDone(QList<int>() << m_sensorID);
-                    break;
-                }
-                case USBDBG_TX_INPUT_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_TX_INPUT_CPL_1:
-                {
-                    break;
-                }
-                case USBDBG_TIME_INPUT_CPL_0:
-                {
-                    break;
-                }
-                case USBDBG_TIME_INPUT_CPL_1:
-                {
-                    break;
-                }
-                case USBDBG_GET_STATE_CPL:
-                {
-                    int payload_len = m_getStateVariableSize ? (m_hsOn ? GET_STATE_PAYLOAD_LEN_HS : GET_STATE_PAYLOAD_LEN_FS) : GET_STATE_PAYLOAD_LEN;
-
-                    if (data.size() == payload_len)
-                    {
-                        int flags = deserializeLong(data);
-                        int w = deserializeLong(data);
-                        int h = deserializeLong(data);
-                        int bpp = deserializeLong(data);
-
-                        emit scriptRunning(flags & __USBDBG_GET_STATE_FLAGS_SCRIPT);
-
-                        if(flags & __USBDBG_GET_STATE_FLAGS_TEXT)
-                        {
-                            m_lineBuffer.append(data.append('\0').split(0).takeFirst());
-                            doTxBufCpl();
-                        }
-                        else if(m_lineBuffer.size())
-                        {
-                            emit printData(pasrsePrintData(m_lineBuffer));
-                            m_lineBuffer.clear();
-                            emit printEmpty(true);
-                        }
-                        else
-                        {
-                            emit printEmpty(true);
-                        }
-
-                        if(flags & __USBDBG_GET_STATE_FLAGS_FRAME)
-                        {
-                            doFrameSizeCpl(w, h, bpp);
-                        }
-                        else
-                        {
-                            emit frameBufferEmpty(true);
-                        }
-
-                        m_profileEnabled = !!(flags & __USBDBG_GET_STATE_FLAGS_PROFILE);
-                        m_hasPMU = m_profileEnabled && (flags & __USBDBG_GET_STATE_FLAGS_HAS_PMU);
-                    }
-                    else if(m_lineBuffer.size())
-                    {
-                        emit printData(pasrsePrintData(m_lineBuffer));
-                        m_lineBuffer.clear();
-                    }
-
-                    emit getStateDone();
-
-                    break;
-                }
-                case USBDBG_PROFILE_SIZE_CPL:
-                {
-                    m_record_count = deserializeLong(data);
-                    m_record_size = deserializeLong(data);
-                    m_event_count = deserializeLong(data);
-
-                    if(m_record_count)
-                    {
-                        // If we dump a multiple of the bulk packet size (64/512 bytes) this results in a ZLP
-                        // packet being sent from TinyUSB... Which messes up our synchronization with the camera
-                        // as we will issue the next command before the ZLP has been received.
-                        if (!((m_record_count * m_record_size) % (m_hsOn ? HS_EP_SIZE : FS_EP_SIZE)))
-                        {
-                            m_record_count--; // Drop the last record to ensure we don't have ZLP packet issues.
-                        }
-                    }
-
-                    if(m_record_count)
-                    {
-                        QByteArray buffer;
-                        serializeByte(buffer, __USBDBG_CMD);
-                        serializeByte(buffer, __USBDBG_PROFILE_DUMP);
-                        serializeLong(buffer, m_record_count * m_record_size);
-                        m_postedQueue.push_front(OpenMVPluginSerialPortCommand(buffer, m_record_count * m_record_size, PROFILE_DUMP_START_DELAY, PROFILE_DUMP_END_DELAY, true, true));
-                        m_completionQueue.insert(1, USBDBG_PROFILE_DUMP_CPL);
-                    }
-                    else
-                    {
-                        m_record_count = int();
-                        m_record_size = int();
-                        m_event_count = int();
-                        QList<profile_record_t> records;
-                        emit readProfileDone(records);
-                    }
-
-                    break;
-                }
-                case USBDBG_PROFILE_DUMP_CPL:
-                {
-                    typedef struct __attribute__((packed)) profile_record_raw {
-                        uint32_t address;
-                        uint32_t caller;
-                        uint32_t call_count;
-                        uint32_t min_ticks;
-                        uint32_t max_ticks;
-                        uint64_t total_ticks;
-                        uint64_t total_cycles;
-                        uint64_t events[];
-                        // uint32_t spacing
-                    } profile_record_raw_t;
-
-                    QList<profile_record_t> records;
-
-                    int raw_record_size = sizeof(profile_record_raw_t) + (m_event_count * sizeof(uint64_t)) + sizeof(uint32_t);
-                    int max_valid_record_count = data.size() / raw_record_size;
-
-                    for (int i = 0; i < max_valid_record_count; i++)
-                    {
-                        profile_record_raw_t *raw = (profile_record_raw_t *) (data.data() + (i * raw_record_size));
-                        profile_record_t record;
-
-                        record.address = raw->address;
-                        record.caller = raw->caller;
-                        record.call_count = raw->call_count;
-                        record.min_ticks = raw->min_ticks;
-                        record.max_ticks = raw->max_ticks;
-                        record.total_ticks = raw->total_ticks;
-                        record.total_cycles = raw->total_cycles;
-
-                        for (int j = 0; j < m_event_count; j++)
-                        {
-                            record.events.append(raw->events[j]);
-                        }
-
-                        records.append(record);
-                    }
-
-                    m_record_count = int();
-                    m_record_size = int();
-                    m_event_count = int();
-                    emit readProfileDone(records);
-                    break;
-                }
-                case USBDBG_SET_PROFILE_MODE_0_CPL:
-                {
-                    break;
-                }
-                case USBDBG_SET_PROFILE_MODE_1_CPL:
-                {
-                    emit setProfileModeDone();
-                    break;
-                }
-                case USBDBG_SET_EVT_CNTR_0_CPL:
-                {
-                    break;
-                }
-                case USBDBG_SET_EVT_CNTR_1_CPL:
-                {
-                    emit setEventCounterDone();
-                    break;
-                }
-                case USBDBG_PROFILE_RESET_CPL:
-                {
-                    emit profileResetDone();
-                    break;
-                }
-                case BOOTLDR_START_CPL:
-                {
-                    int result = deserializeLong(data);
-                    emit gotBootloaderStart((result == V1_BOOTLDR) || (result == V2_BOOTLDR) || (result == V3_BOOTLDR), result);
-                    break;
-                }
-                case BOOTLDR_RESET_CPL:
-                {
-                    emit bootloaderResetDone(true);
-                    break;
-                }
-                case BOOTLDR_ERASE_CPL:
-                {
-                    emit flashEraseDone(true);
-                    break;
-                }
-                case BOOTLDR_WRITE_CPL:
-                {
-                    emit flashWriteDone(true);
-                    break;
-                }
-                case BOOTLDR_QUERY_CPL:
-                {
-                    // The optimizer will mess up the order if executed in emit.
-                    int all_start = deserializeLong(data);
-                    int start = deserializeLong(data);
-                    int last = deserializeLong(data);
-                    emit bootloaderQueryDone(all_start, start, last);
-                    break;
-                }
-                case BOOTLDR_QSPIF_ERASE_CPL:
-                {
-                    emit bootloaderQSPIFEraseDone(true);
-                    break;
-                }
-                case BOOTLDR_QSPIF_WRITE_CPL:
-                {
-                    emit bootloaderQSPIFWriteDone(true);
-                    break;
-                }
-                case BOOTLDR_QSPIF_LAYOUT_CPL:
-                {
-                    // The optimizer will mess up the order if executed in emit.
-                    int start_block = deserializeLong(data);
-                    int max_block = deserializeLong(data);
-                    int block_size_in_bytes = deserializeLong(data);
-                    emit bootloaderQSPIFLayoutDone(start_block, max_block, block_size_in_bytes);
-                    break;
-                }
-                case BOOTLDR_QSPIF_MEMTEST_CPL:
-                {
-                    bool result = deserializeLong(data);
-                    emit bootloaderQSPIFMemtestDone(result);
-                    break;
-                }
-                case CLOSE_CPL:
-                {
-                    if(m_lineBuffer.size())
-                    {
-                        emit printData(pasrsePrintData(m_lineBuffer));
-                        m_lineBuffer.clear();
-                    }
-
-                    m_v2ProtocolEnabled = false;
-                    m_profileEnabled = false;
-                    m_hasPMU = false;
-                    m_archString = QString();
-                    m_firmwareMajor = int();
-                    m_firmwareMinor = int();
-                    m_firmwarePatch = int();
-                    m_sensorID = uint();
-                    m_sentPackets = uint();
-                    m_receivedPackets = uint();
-                    m_receivedImages = uint();
-                    emit closeResponse();
-                    break;
-                }
-            }
-
-            m_completionQueue.dequeue();
-
-            if (m_postedQueue.isEmpty() && m_completionQueue.isEmpty())
-            {
-                emit queueEmpty();
-            }
-
-            command();
+            commandSucceeded(commandResult);
         }
         else
         {
-            forever
-            {
-                switch(m_completionQueue.head())
-                {
-                    case CHECK_PROTOCOL_VERSION_CPL:
-                    {
-                        m_v2ProtocolEnabled = false;
-                        m_port->enableV2Protocol(m_v2ProtocolEnabled);
-                        break;
-                    }
-                    case CHECK_PROTOCOL_VERSION_CPL_SPLIT:
-                    {
-                        m_v2ProtocolEnabled = false;
-                        m_port->enableV2Protocol(m_v2ProtocolEnabled);
-                        break;
-                    }
-                    case USBDBG_FW_VERSION_CPL:
-                    {
-                        emit firmwareVersion(int(), int(), int());
-                        break;
-                    }
-                    case USBDBG_FRAME_SIZE_CPL:
-                    {
-                        emit frameBufferEmpty(true);
-                        break;
-                    }
-                    case USBDBG_FRAME_DUMP_CPL:
-                    {
-                        m_frameSizeW = int();
-                        m_frameSizeH = int();
-                        m_frameSizeBPP = int();
-                        m_pixelBuffer.clear();
-                        emit frameBufferEmpty(true);
-                        break;
-                    }
-                    case USBDBG_FRAME_DUMP_UNLOCK_CPL:
-                    {
-                        m_frameSizeW = int();
-                        m_frameSizeH = int();
-                        m_frameSizeBPP = int();
-                        m_pixelBuffer.clear();
-                        emit frameBufferEmpty(true);
-                        break;
-                    }
-                    case USBDBG_ARCH_STR_CPL:
-                    {
-                        emit archString(QString());
-                        break;
-                    }
-                    case USBDBG_LEARN_MTU_CPL:
-                    {
-                        m_mtu = MTU_DEFAULT_SIZE;
-                        emit learnedMTU(false);
-                        break;
-                    }
-                    case USBDBG_SCRIPT_EXEC_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_SCRIPT_EXEC_CPL_1:
-                    {
-                        emit scriptExecDone();
-                        break;
-                    }
-                    case USBDBG_SCRIPT_STOP_CPL:
-                    {
-                        emit scriptStopDone();
-                        break;
-                    }
-                    case USBDBG_SCRIPT_RUNNING_CPL:
-                    {
-                        emit scriptRunning(bool());
-                        break;
-                    }
-                    case USBDBG_TEMPLATE_SAVE_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_TEMPLATE_SAVE_CPL_1:
-                    {
-                        emit templateSaveDone();
-                        break;
-                    }
-                    case USBDBG_DESCRIPTOR_SAVE_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_DESCRIPTOR_SAVE_CPL_1:
-                    {
-                        emit descriptorSaveDone();
-                        break;
-                    }
-                    case USBDBG_ATTR_READ_CPL:
-                    {
-                        emit attribute(int());
-                        break;
-                    }
-                    case USBDBG_ATTR_READ_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_ATTR_READ_CPL_1:
-                    {
-                        emit attribute(int());
-                        break;
-                    }
-                    case USBDBG_ATTR_WRITE_CPL:
-                    {
-                        emit setAttrributeDone();
-                        break;
-                    }
-                    case USBDBG_ATTR_WRITE_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_ATTR_WRITE_CPL_1:
-                    {
-                        emit setAttrributeDone();
-                        break;
-                    }
-                    case USBDBG_SYS_RESET_CPL:
-                    {
-                        emit sysResetDone();
-                        break;
-                    }
-                    case USBDBG_FB_ENABLE_CPL:
-                    {
-                        emit fbEnableDone();
-                        break;
-                    }
-                    case USBDBG_FB_ENABLE_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_FB_ENABLE_CPL_1:
-                    {
-                        emit fbEnableDone();
-                        break;
-                    }
-                    case USBDBG_JPEG_ENABLE_CPL:
-                    {
-                        emit jpegEnableDone();
-                        break;
-                    }
-                    case USBDBG_JPEG_ENABLE_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_JPEG_ENABLE_CPL_1:
-                    {
-                        emit jpegEnableDone();
-                        break;
-                    }
-                    case USBDBG_TX_BUF_LEN_CPL:
-                    {
-                        if(m_lineBuffer.size())
-                        {
-                            emit printData(pasrsePrintData(m_lineBuffer));
-                            m_lineBuffer.clear();
-                        }
-
-                        emit printEmpty(true);
-
-                        break;
-                    }
-                    case USBDBG_TX_BUF_CPL:
-                    {
-                        if(m_lineBuffer.size())
-                        {
-                            emit printData(pasrsePrintData(m_lineBuffer));
-                            m_lineBuffer.clear();
-                        }
-
-                        emit printEmpty(true);
-
-                        break;
-                    }
-                    case USBDBG_SENSOR_ID_CPL:
-                    {
-                        emit sensorIdDone(QList<int>() << int());
-                        break;
-                    }
-                    case USBDBG_TX_INPUT_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_TX_INPUT_CPL_1:
-                    {
-                        break;
-                    }
-                    case USBDBG_TIME_INPUT_CPL_0:
-                    {
-                        break;
-                    }
-                    case USBDBG_TIME_INPUT_CPL_1:
-                    {
-                        break;
-                    }
-                    case USBDBG_GET_STATE_CPL:
-                    {
-                        emit scriptRunning(bool());
-
-                        emit frameBufferEmpty(true);
-
-                        if(m_lineBuffer.size())
-                        {
-                            emit printData(pasrsePrintData(m_lineBuffer));
-                            m_lineBuffer.clear();
-                        }
-
-                        emit printEmpty(true);
-
-                        emit getStateDone();
-
-                        break;
-                    }
-                    case USBDBG_PROFILE_SIZE_CPL:
-                    {
-                        QList<profile_record_t> records;
-                        emit readProfileDone(records);
-                        break;
-                    }
-                    case USBDBG_PROFILE_DUMP_CPL:
-                    {
-                        m_record_count = int();
-                        m_record_size = int();
-                        m_event_count = int();
-                        QList<profile_record_t> records;
-                        emit readProfileDone(records);
-                        break;
-                    }
-                    case USBDBG_SET_PROFILE_MODE_0_CPL:
-                    {
-                        break;
-                    }
-                    case USBDBG_SET_PROFILE_MODE_1_CPL:
-                    {
-                        emit setProfileModeDone();
-                        break;
-                    }
-                    case USBDBG_SET_EVT_CNTR_0_CPL:
-                    {
-                        break;
-                    }
-                    case USBDBG_SET_EVT_CNTR_1_CPL:
-                    {
-                        emit setEventCounterDone();
-                        break;
-                    }
-                    case USBDBG_PROFILE_RESET_CPL:
-                    {
-                        emit profileResetDone();
-                        break;
-                    }
-                    case BOOTLDR_START_CPL:
-                    {
-                        emit gotBootloaderStart(false, int());
-                        break;
-                    }
-                    case BOOTLDR_RESET_CPL:
-                    {
-                        emit bootloaderResetDone(false);
-                        break;
-                    }
-                    case BOOTLDR_ERASE_CPL:
-                    {
-                        emit flashEraseDone(false);
-                        break;
-                    }
-                    case BOOTLDR_WRITE_CPL:
-                    {
-                        emit flashWriteDone(false);
-                        break;
-                    }
-                    case BOOTLDR_QUERY_CPL:
-                    {
-                        emit bootloaderQueryDone(int(), int(), int());
-                        break;
-                    }
-                    case BOOTLDR_QSPIF_ERASE_CPL:
-                    {
-                        emit bootloaderQSPIFEraseDone(false);
-                        break;
-                    }
-                    case BOOTLDR_QSPIF_WRITE_CPL:
-                    {
-                        emit bootloaderQSPIFWriteDone(false);
-                        break;
-                    }
-                    case BOOTLDR_QSPIF_LAYOUT_CPL:
-                    {
-                        emit bootloaderQSPIFLayoutDone(int(), int(), int());
-                        break;
-                    }
-                    case BOOTLDR_QSPIF_MEMTEST_CPL:
-                    {
-                        emit bootloaderQSPIFMemtestDone(false);
-                        break;
-                    }
-                    case CLOSE_CPL:
-                    {
-                        if(m_lineBuffer.size())
-                        {
-                            emit printData(pasrsePrintData(m_lineBuffer));
-                            m_lineBuffer.clear();
-                        }
-
-                        m_v2ProtocolEnabled = false;
-                        m_profileEnabled = false;
-                        m_hasPMU = false;
-                        m_archString = QString();
-                        m_firmwareMajor = int();
-                        m_firmwareMinor = int();
-                        m_firmwarePatch = int();
-                        m_sensorID = uint();
-                        m_sentPackets = uint();
-                        m_receivedPackets = uint();
-                        m_receivedImages = uint();
-                        emit closeResponse();
-                        break;
-                    }
-                }
-
-                m_completionQueue.dequeue();
-
-                if (m_postedQueue.isEmpty() && m_completionQueue.isEmpty())
-                {
-                    emit queueEmpty();
-                }
-
-                if((!m_postedQueue.isEmpty())
-                && (!m_completionQueue.isEmpty())
-                && (m_postedQueue.size() == m_completionQueue.size()))
-                {
-                    m_postedQueue.dequeue();
-                }
-                else
-                {
-                    break;
-                }
-            }
-
-            m_timeout = true;
+            commandTimedOut();
         }
     }
+}
+
+// A command's reply arrived: handle it by the completion code at the head of the queue, then
+// send the next command.
+void OpenMVPluginIO::commandSucceeded(const OpenMVPluginSerialPortCommandResult &commandResult)
+{
+    QByteArray data = commandResult.m_data;
+    m_receivedPackets++;
+
+    switch(m_completionQueue.head())
+    {
+        case CHECK_PROTOCOL_VERSION_CPL:
+        {
+            doCheckProtocolVersionCpl(data);
+            break;
+        }
+        case CHECK_PROTOCOL_VERSION_CPL_SPLIT:
+        {
+            doCheckProtocolVersionCplSplit(data);
+            break;
+        }
+        case USBDBG_FW_VERSION_CPL:
+        {
+            doUsbdbgFwVersionCpl(data);
+            break;
+        }
+        case USBDBG_FRAME_SIZE_CPL:
+        {
+            doUsbdbgFrameSizeCpl(data);
+            break;
+        }
+        case USBDBG_FRAME_DUMP_CPL:
+        {
+            doUsbdbgFrameDumpCpl(data);
+            break;
+        }
+        case USBDBG_FRAME_DUMP_UNLOCK_CPL:
+        {
+            doUsbdbgFrameDumpUnlockCpl();
+            break;
+        }
+        case USBDBG_ARCH_STR_CPL:
+        {
+            doUsbdbgArchStrCpl(data);
+            break;
+        }
+        case USBDBG_LEARN_MTU_CPL:
+        {
+            doUsbdbgLearnMtuCpl(data);
+            break;
+        }
+        case USBDBG_SCRIPT_EXEC_CPL_0:
+        {
+            doUsbdbgScriptExecCpl0();
+            break;
+        }
+        case USBDBG_SCRIPT_EXEC_CPL_1:
+        {
+            doUsbdbgScriptExecCpl1();
+            break;
+        }
+        case USBDBG_SCRIPT_STOP_CPL:
+        {
+            doUsbdbgScriptStopCpl();
+            break;
+        }
+        case USBDBG_SCRIPT_RUNNING_CPL:
+        {
+            doUsbdbgScriptRunningCpl(data);
+            break;
+        }
+        case USBDBG_TEMPLATE_SAVE_CPL_0:
+        {
+            doUsbdbgTemplateSaveCpl0();
+            break;
+        }
+        case USBDBG_TEMPLATE_SAVE_CPL_1:
+        {
+            doUsbdbgTemplateSaveCpl1();
+            break;
+        }
+        case USBDBG_DESCRIPTOR_SAVE_CPL_0:
+        {
+            doUsbdbgDescriptorSaveCpl0();
+            break;
+        }
+        case USBDBG_DESCRIPTOR_SAVE_CPL_1:
+        {
+            doUsbdbgDescriptorSaveCpl1();
+            break;
+        }
+        case USBDBG_ATTR_READ_CPL:
+        {
+            doUsbdbgAttrReadCpl(data);
+            break;
+        }
+        case USBDBG_ATTR_READ_CPL_0:
+        {
+            doUsbdbgAttrReadCpl0();
+            break;
+        }
+        case USBDBG_ATTR_READ_CPL_1:
+        {
+            doUsbdbgAttrReadCpl1(data);
+            break;
+        }
+        case USBDBG_ATTR_WRITE_CPL_0:
+        {
+            doUsbdbgAttrWriteCpl0();
+            break;
+        }
+        case USBDBG_ATTR_WRITE_CPL_1:
+        {
+            doUsbdbgAttrWriteCpl1();
+            break;
+        }
+        case USBDBG_ATTR_WRITE_CPL:
+        {
+            doUsbdbgAttrWriteCpl();
+            break;
+        }
+        case USBDBG_SYS_RESET_CPL:
+        {
+            doUsbdbgSysResetCpl();
+            break;
+        }
+        case USBDBG_FB_ENABLE_CPL:
+        {
+            doUsbdbgFbEnableCpl();
+            break;
+        }
+        case USBDBG_FB_ENABLE_CPL_0:
+        {
+            doUsbdbgFbEnableCpl0();
+            break;
+        }
+        case USBDBG_FB_ENABLE_CPL_1:
+        {
+            doUsbdbgFbEnableCpl1();
+            break;
+        }
+        case USBDBG_JPEG_ENABLE_CPL:
+        {
+            doUsbdbgJpegEnableCpl();
+            break;
+        }
+        case USBDBG_JPEG_ENABLE_CPL_0:
+        {
+            doUsbdbgJpegEnableCpl0();
+            break;
+        }
+        case USBDBG_JPEG_ENABLE_CPL_1:
+        {
+            doUsbdbgJpegEnableCpl1();
+            break;
+        }
+        case USBDBG_TX_BUF_LEN_CPL:
+        {
+            doUsbdbgTxBufLenCpl(data);
+            break;
+        }
+        case USBDBG_TX_BUF_CPL:
+        {
+            doUsbdbgTxBufCpl(data);
+            break;
+        }
+        case USBDBG_SENSOR_ID_CPL:
+        {
+            doUsbdbgSensorIdCpl(data);
+            break;
+        }
+        case USBDBG_TX_INPUT_CPL_0:
+        {
+            doUsbdbgTxInputCpl0();
+            break;
+        }
+        case USBDBG_TX_INPUT_CPL_1:
+        {
+            doUsbdbgTxInputCpl1();
+            break;
+        }
+        case USBDBG_TIME_INPUT_CPL_0:
+        {
+            doUsbdbgTimeInputCpl0();
+            break;
+        }
+        case USBDBG_TIME_INPUT_CPL_1:
+        {
+            doUsbdbgTimeInputCpl1();
+            break;
+        }
+        case USBDBG_GET_STATE_CPL:
+        {
+            doUsbdbgGetStateCpl(data);
+            break;
+        }
+        case USBDBG_PROFILE_SIZE_CPL:
+        {
+            doUsbdbgProfileSizeCpl(data);
+            break;
+        }
+        case USBDBG_PROFILE_DUMP_CPL:
+        {
+            doUsbdbgProfileDumpCpl(data);
+            break;
+        }
+        case USBDBG_SET_PROFILE_MODE_0_CPL:
+        {
+            doUsbdbgSetProfileMode0Cpl();
+            break;
+        }
+        case USBDBG_SET_PROFILE_MODE_1_CPL:
+        {
+            doUsbdbgSetProfileMode1Cpl();
+            break;
+        }
+        case USBDBG_SET_EVT_CNTR_0_CPL:
+        {
+            doUsbdbgSetEvtCntr0Cpl();
+            break;
+        }
+        case USBDBG_SET_EVT_CNTR_1_CPL:
+        {
+            doUsbdbgSetEvtCntr1Cpl();
+            break;
+        }
+        case USBDBG_PROFILE_RESET_CPL:
+        {
+            doUsbdbgProfileResetCpl();
+            break;
+        }
+        case BOOTLDR_START_CPL:
+        {
+            doBootldrStartCpl(data);
+            break;
+        }
+        case BOOTLDR_RESET_CPL:
+        {
+            doBootldrResetCpl();
+            break;
+        }
+        case BOOTLDR_ERASE_CPL:
+        {
+            doBootldrEraseCpl();
+            break;
+        }
+        case BOOTLDR_WRITE_CPL:
+        {
+            doBootldrWriteCpl();
+            break;
+        }
+        case BOOTLDR_QUERY_CPL:
+        {
+            doBootldrQueryCpl(data);
+            break;
+        }
+        case BOOTLDR_QSPIF_ERASE_CPL:
+        {
+            doBootldrQspifEraseCpl();
+            break;
+        }
+        case BOOTLDR_QSPIF_WRITE_CPL:
+        {
+            doBootldrQspifWriteCpl();
+            break;
+        }
+        case BOOTLDR_QSPIF_LAYOUT_CPL:
+        {
+            doBootldrQspifLayoutCpl(data);
+            break;
+        }
+        case BOOTLDR_QSPIF_MEMTEST_CPL:
+        {
+            doBootldrQspifMemtestCpl(data);
+            break;
+        }
+        case CLOSE_CPL:
+        {
+            doCloseCpl();
+            break;
+        }
+    }
+
+    m_completionQueue.dequeue();
+
+    if (m_postedQueue.isEmpty() && m_completionQueue.isEmpty())
+    {
+        emit queueEmpty();
+    }
+
+    command();
+}
+
+// A command got no reply: answer it, and every command queued behind it, as failed.
+void OpenMVPluginIO::commandTimedOut()
+{
+    forever
+    {
+        switch(m_completionQueue.head())
+        {
+            case CHECK_PROTOCOL_VERSION_CPL:
+            {
+                m_v2ProtocolEnabled = false;
+                m_port->enableV2Protocol(m_v2ProtocolEnabled);
+                break;
+            }
+            case CHECK_PROTOCOL_VERSION_CPL_SPLIT:
+            {
+                m_v2ProtocolEnabled = false;
+                m_port->enableV2Protocol(m_v2ProtocolEnabled);
+                break;
+            }
+            case USBDBG_FW_VERSION_CPL:
+            {
+                emit firmwareVersion(int(), int(), int());
+                break;
+            }
+            case USBDBG_FRAME_SIZE_CPL:
+            {
+                emit frameBufferEmpty(true);
+                break;
+            }
+            case USBDBG_FRAME_DUMP_CPL:
+            {
+                m_frameSizeW = int();
+                m_frameSizeH = int();
+                m_frameSizeBPP = int();
+                m_pixelBuffer.clear();
+                emit frameBufferEmpty(true);
+                break;
+            }
+            case USBDBG_FRAME_DUMP_UNLOCK_CPL:
+            {
+                m_frameSizeW = int();
+                m_frameSizeH = int();
+                m_frameSizeBPP = int();
+                m_pixelBuffer.clear();
+                emit frameBufferEmpty(true);
+                break;
+            }
+            case USBDBG_ARCH_STR_CPL:
+            {
+                emit archString(QString());
+                break;
+            }
+            case USBDBG_LEARN_MTU_CPL:
+            {
+                m_mtu = MTU_DEFAULT_SIZE;
+                emit learnedMTU(false);
+                break;
+            }
+            case USBDBG_SCRIPT_EXEC_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_SCRIPT_EXEC_CPL_1:
+            {
+                emit scriptExecDone();
+                break;
+            }
+            case USBDBG_SCRIPT_STOP_CPL:
+            {
+                emit scriptStopDone();
+                break;
+            }
+            case USBDBG_SCRIPT_RUNNING_CPL:
+            {
+                emit scriptRunning(bool());
+                break;
+            }
+            case USBDBG_TEMPLATE_SAVE_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_TEMPLATE_SAVE_CPL_1:
+            {
+                emit templateSaveDone();
+                break;
+            }
+            case USBDBG_DESCRIPTOR_SAVE_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_DESCRIPTOR_SAVE_CPL_1:
+            {
+                emit descriptorSaveDone();
+                break;
+            }
+            case USBDBG_ATTR_READ_CPL:
+            {
+                emit attribute(int());
+                break;
+            }
+            case USBDBG_ATTR_READ_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_ATTR_READ_CPL_1:
+            {
+                emit attribute(int());
+                break;
+            }
+            case USBDBG_ATTR_WRITE_CPL:
+            {
+                emit setAttrributeDone();
+                break;
+            }
+            case USBDBG_ATTR_WRITE_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_ATTR_WRITE_CPL_1:
+            {
+                emit setAttrributeDone();
+                break;
+            }
+            case USBDBG_SYS_RESET_CPL:
+            {
+                emit sysResetDone();
+                break;
+            }
+            case USBDBG_FB_ENABLE_CPL:
+            {
+                emit fbEnableDone();
+                break;
+            }
+            case USBDBG_FB_ENABLE_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_FB_ENABLE_CPL_1:
+            {
+                emit fbEnableDone();
+                break;
+            }
+            case USBDBG_JPEG_ENABLE_CPL:
+            {
+                emit jpegEnableDone();
+                break;
+            }
+            case USBDBG_JPEG_ENABLE_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_JPEG_ENABLE_CPL_1:
+            {
+                emit jpegEnableDone();
+                break;
+            }
+            case USBDBG_TX_BUF_LEN_CPL:
+            {
+                if(m_lineBuffer.size())
+                {
+                    emit printData(pasrsePrintData(m_lineBuffer));
+                    m_lineBuffer.clear();
+                }
+
+                emit printEmpty(true);
+
+                break;
+            }
+            case USBDBG_TX_BUF_CPL:
+            {
+                if(m_lineBuffer.size())
+                {
+                    emit printData(pasrsePrintData(m_lineBuffer));
+                    m_lineBuffer.clear();
+                }
+
+                emit printEmpty(true);
+
+                break;
+            }
+            case USBDBG_SENSOR_ID_CPL:
+            {
+                emit sensorIdDone(QList<int>() << int());
+                break;
+            }
+            case USBDBG_TX_INPUT_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_TX_INPUT_CPL_1:
+            {
+                break;
+            }
+            case USBDBG_TIME_INPUT_CPL_0:
+            {
+                break;
+            }
+            case USBDBG_TIME_INPUT_CPL_1:
+            {
+                break;
+            }
+            case USBDBG_GET_STATE_CPL:
+            {
+                emit scriptRunning(bool());
+
+                emit frameBufferEmpty(true);
+
+                if(m_lineBuffer.size())
+                {
+                    emit printData(pasrsePrintData(m_lineBuffer));
+                    m_lineBuffer.clear();
+                }
+
+                emit printEmpty(true);
+
+                emit getStateDone();
+
+                break;
+            }
+            case USBDBG_PROFILE_SIZE_CPL:
+            {
+                QList<profile_record_t> records;
+                emit readProfileDone(records);
+                break;
+            }
+            case USBDBG_PROFILE_DUMP_CPL:
+            {
+                m_record_count = int();
+                m_record_size = int();
+                m_event_count = int();
+                QList<profile_record_t> records;
+                emit readProfileDone(records);
+                break;
+            }
+            case USBDBG_SET_PROFILE_MODE_0_CPL:
+            {
+                break;
+            }
+            case USBDBG_SET_PROFILE_MODE_1_CPL:
+            {
+                emit setProfileModeDone();
+                break;
+            }
+            case USBDBG_SET_EVT_CNTR_0_CPL:
+            {
+                break;
+            }
+            case USBDBG_SET_EVT_CNTR_1_CPL:
+            {
+                emit setEventCounterDone();
+                break;
+            }
+            case USBDBG_PROFILE_RESET_CPL:
+            {
+                emit profileResetDone();
+                break;
+            }
+            case BOOTLDR_START_CPL:
+            {
+                emit gotBootloaderStart(false, int());
+                break;
+            }
+            case BOOTLDR_RESET_CPL:
+            {
+                emit bootloaderResetDone(false);
+                break;
+            }
+            case BOOTLDR_ERASE_CPL:
+            {
+                emit flashEraseDone(false);
+                break;
+            }
+            case BOOTLDR_WRITE_CPL:
+            {
+                emit flashWriteDone(false);
+                break;
+            }
+            case BOOTLDR_QUERY_CPL:
+            {
+                emit bootloaderQueryDone(int(), int(), int());
+                break;
+            }
+            case BOOTLDR_QSPIF_ERASE_CPL:
+            {
+                emit bootloaderQSPIFEraseDone(false);
+                break;
+            }
+            case BOOTLDR_QSPIF_WRITE_CPL:
+            {
+                emit bootloaderQSPIFWriteDone(false);
+                break;
+            }
+            case BOOTLDR_QSPIF_LAYOUT_CPL:
+            {
+                emit bootloaderQSPIFLayoutDone(int(), int(), int());
+                break;
+            }
+            case BOOTLDR_QSPIF_MEMTEST_CPL:
+            {
+                emit bootloaderQSPIFMemtestDone(false);
+                break;
+            }
+            case CLOSE_CPL:
+            {
+                if(m_lineBuffer.size())
+                {
+                    emit printData(pasrsePrintData(m_lineBuffer));
+                    m_lineBuffer.clear();
+                }
+
+                m_v2ProtocolEnabled = false;
+                m_profileEnabled = false;
+                m_hasPMU = false;
+                m_archString = QString();
+                m_firmwareMajor = int();
+                m_firmwareMinor = int();
+                m_firmwarePatch = int();
+                m_sensorID = uint();
+                m_sentPackets = uint();
+                m_receivedPackets = uint();
+                m_receivedImages = uint();
+                emit closeResponse();
+                break;
+            }
+        }
+
+        m_completionQueue.dequeue();
+
+        if (m_postedQueue.isEmpty() && m_completionQueue.isEmpty())
+        {
+            emit queueEmpty();
+        }
+
+        if((!m_postedQueue.isEmpty())
+        && (!m_completionQueue.isEmpty())
+        && (m_postedQueue.size() == m_completionQueue.size()))
+        {
+            m_postedQueue.dequeue();
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    m_timeout = true;
+}
+
+void OpenMVPluginIO::doCheckProtocolVersionCpl(QByteArray &data)
+{
+    // V1 Protocol response will be 0/1.
+    // V2 Protocol response will be the proto sync.
+    m_v2ProtocolEnabled = deserializeWord(data) == OMVProto::SYNC_WORD;
+    m_port->enableV2Protocol(m_v2ProtocolEnabled);
+}
+
+void OpenMVPluginIO::doCheckProtocolVersionCplSplit(QByteArray &data)
+{
+    if(data.size())
+    {
+        // V1 Protocol response will be 0/1.
+        // V2 Protocol response will be the proto sync.
+        m_v2ProtocolEnabled = deserializeWord(data) == OMVProto::SYNC_WORD;
+        m_port->enableV2Protocol(m_v2ProtocolEnabled);
+    }
+
+}
+
+void OpenMVPluginIO::doCloseCpl()
+{
+    if(m_lineBuffer.size())
+    {
+        emit printData(pasrsePrintData(m_lineBuffer));
+        m_lineBuffer.clear();
+    }
+
+    m_v2ProtocolEnabled = false;
+    m_profileEnabled = false;
+    m_hasPMU = false;
+    m_archString = QString();
+    m_firmwareMajor = int();
+    m_firmwareMinor = int();
+    m_firmwarePatch = int();
+    m_sensorID = uint();
+    m_sentPackets = uint();
+    m_receivedPackets = uint();
+    m_receivedImages = uint();
+    emit closeResponse();
 }
 
 bool OpenMVPluginIO::getTimeout()

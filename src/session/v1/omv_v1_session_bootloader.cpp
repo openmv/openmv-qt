@@ -261,5 +261,62 @@ void OpenMVPluginIO::bootloaderQSPIFMemtest()
     command();
 }
 
+// The replies to these commands, by completion code (called from commandSucceeded()).
+
+void OpenMVPluginIO::doBootldrStartCpl(QByteArray &data)
+{
+    int result = deserializeLong(data);
+    emit gotBootloaderStart((result == V1_BOOTLDR) || (result == V2_BOOTLDR) || (result == V3_BOOTLDR), result);
+}
+
+void OpenMVPluginIO::doBootldrResetCpl()
+{
+    emit bootloaderResetDone(true);
+}
+
+void OpenMVPluginIO::doBootldrEraseCpl()
+{
+    emit flashEraseDone(true);
+}
+
+void OpenMVPluginIO::doBootldrWriteCpl()
+{
+    emit flashWriteDone(true);
+}
+
+void OpenMVPluginIO::doBootldrQueryCpl(QByteArray &data)
+{
+    // The optimizer will mess up the order if executed in emit.
+    int all_start = deserializeLong(data);
+    int start = deserializeLong(data);
+    int last = deserializeLong(data);
+    emit bootloaderQueryDone(all_start, start, last);
+}
+
+void OpenMVPluginIO::doBootldrQspifEraseCpl()
+{
+    emit bootloaderQSPIFEraseDone(true);
+}
+
+void OpenMVPluginIO::doBootldrQspifWriteCpl()
+{
+    emit bootloaderQSPIFWriteDone(true);
+}
+
+void OpenMVPluginIO::doBootldrQspifLayoutCpl(QByteArray &data)
+{
+    // The optimizer will mess up the order if executed in emit.
+    int start_block = deserializeLong(data);
+    int max_block = deserializeLong(data);
+    int block_size_in_bytes = deserializeLong(data);
+    emit bootloaderQSPIFLayoutDone(start_block, max_block, block_size_in_bytes);
+}
+
+void OpenMVPluginIO::doBootldrQspifMemtestCpl(QByteArray &data)
+{
+    bool result = deserializeLong(data);
+    emit bootloaderQSPIFMemtestDone(result);
+}
+
 } // namespace Internal
 } // namespace OpenMV

@@ -149,6 +149,65 @@ signals:
 
 private:
 
+    void commandSucceeded(const OpenMVPluginSerialPortCommandResult &commandResult);
+    void commandTimedOut();
+
+    // The reply to each command, by its completion code.
+    void doCheckProtocolVersionCpl(QByteArray &data);
+    void doCheckProtocolVersionCplSplit(QByteArray &data);
+    void doUsbdbgFwVersionCpl(QByteArray &data);
+    void doUsbdbgFrameSizeCpl(QByteArray &data);
+    void doUsbdbgFrameDumpCpl(QByteArray &data);
+    void doUsbdbgFrameDumpUnlockCpl();
+    void doUsbdbgArchStrCpl(QByteArray &data);
+    void doUsbdbgLearnMtuCpl(QByteArray &data);
+    void doUsbdbgScriptExecCpl0();
+    void doUsbdbgScriptExecCpl1();
+    void doUsbdbgScriptStopCpl();
+    void doUsbdbgScriptRunningCpl(QByteArray &data);
+    void doUsbdbgTemplateSaveCpl0();
+    void doUsbdbgTemplateSaveCpl1();
+    void doUsbdbgDescriptorSaveCpl0();
+    void doUsbdbgDescriptorSaveCpl1();
+    void doUsbdbgAttrReadCpl(QByteArray &data);
+    void doUsbdbgAttrReadCpl0();
+    void doUsbdbgAttrReadCpl1(QByteArray &data);
+    void doUsbdbgAttrWriteCpl0();
+    void doUsbdbgAttrWriteCpl1();
+    void doUsbdbgAttrWriteCpl();
+    void doUsbdbgSysResetCpl();
+    void doUsbdbgFbEnableCpl();
+    void doUsbdbgFbEnableCpl0();
+    void doUsbdbgFbEnableCpl1();
+    void doUsbdbgJpegEnableCpl();
+    void doUsbdbgJpegEnableCpl0();
+    void doUsbdbgJpegEnableCpl1();
+    void doUsbdbgTxBufLenCpl(QByteArray &data);
+    void doUsbdbgTxBufCpl(QByteArray &data);
+    void doUsbdbgSensorIdCpl(QByteArray &data);
+    void doUsbdbgTxInputCpl0();
+    void doUsbdbgTxInputCpl1();
+    void doUsbdbgTimeInputCpl0();
+    void doUsbdbgTimeInputCpl1();
+    void doUsbdbgGetStateCpl(QByteArray &data);
+    void doUsbdbgProfileSizeCpl(QByteArray &data);
+    void doUsbdbgProfileDumpCpl(QByteArray &data);
+    void doUsbdbgSetProfileMode0Cpl();
+    void doUsbdbgSetProfileMode1Cpl();
+    void doUsbdbgSetEvtCntr0Cpl();
+    void doUsbdbgSetEvtCntr1Cpl();
+    void doUsbdbgProfileResetCpl();
+    void doBootldrStartCpl(QByteArray &data);
+    void doBootldrResetCpl();
+    void doBootldrEraseCpl();
+    void doBootldrWriteCpl();
+    void doBootldrQueryCpl(QByteArray &data);
+    void doBootldrQspifEraseCpl();
+    void doBootldrQspifWriteCpl();
+    void doBootldrQspifLayoutCpl(QByteArray &data);
+    void doBootldrQspifMemtestCpl(QByteArray &data);
+    void doCloseCpl();
+
     void doFrameSizeCpl(int w, int h, int bpp);
     void doTxBufCpl();
     QByteArray pasrsePrintData(const QByteArray &data);
