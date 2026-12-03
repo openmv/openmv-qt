@@ -22,6 +22,7 @@ It implements the host side of the OpenMV protocol (v2), the same protocol as th
 - [Building](#building)
 - [Using it](#using-it)
 - [Ports](#ports)
+- [Network debugging](#network-debugging)
 - [What's in the library](#whats-in-the-library)
 - [Testing](#testing)
 - [Contributing to the project](#contributing-to-the-project)
@@ -112,10 +113,56 @@ is a complete program: it streams from a camera and reports the frame rate.
 | Port | Name | Notes |
 |---|---|---|
 | `OMVSerialPort` | `COM3`, `/dev/ttyACM0`, ... | USB (CDC) or a UART |
-| `OMVNetworkPort` | `name:address:port` | One TCP connection. OpenMV Cams set up for WiFi or Ethernet debugging by the OpenMV IDE listen on port 43985 and announce themselves over mDNS as `omv-<serial>.local`. |
+| `OMVNetworkPort` | `name:address:port` | One TCP connection, to a camera set up for [network debugging](#network-debugging). |
 
 `OMVPortFactory::createPort()` picks the right one from the name. To carry the protocol over
 something else, subclass `OMVPort`.
+
+## Network debugging
+
+An OpenMV Cam (firmware 6.0.0 or later) can be debugged over WiFi or Ethernet instead of USB. The
+camera runs an agent from its `boot.py` that brings up the network, announces itself over mDNS as
+`omv-<serial>.local`, and serves the debug protocol on TCP port 43985. The agent is
+[`agent/omv_network_agent.py`](agent/omv_network_agent.py); `omv_netdebug.h` writes the `boot.py`
+around it with the camera's network settings, so a program sets a camera up like this:
+
+```cpp
+#include <omv_netdebug.h>
+
+OMVNetworkDebugConfig config;
+config.interface = OMVNetworkDebugConfig::WiFi; // or Ethernet, or Disabled to go back to USB
+config.serial = usbSerialNumber;                // names the camera omv-<serial>.local
+config.ssid = QStringLiteral("My Network");
+config.password = QStringLiteral("secret");
+
+// Write it to boot.py on the camera's USB drive, then reset the camera.
+QFile boot(drive + QStringLiteral("/boot.py"));
+boot.open(QIODevice::WriteOnly);
+boot.write(OMVNetworkDebug::bootScript(config, userCode).toUtf8());
+```
+
+`OMVNetworkDebug::parseBootScript()` reads a `boot.py` back: its settings, and any code the user
+added below the agent, which `bootScript()` keeps. While network debugging is on, the camera's USB
+debugging is off.
+
+Then find the camera and connect to it like to any other port:
+
+```cpp
+OMVNetworkDiscovery discovery;
+QObject::connect(&discovery, &OMVNetworkDiscovery::cameraAnnounced, [](const OMVNetworkCamera &camera) {
+    OMVPort *port = OMVPortFactory::createPort(camera.portName()); // "omv-<serial>:<address>:43985"
+    // ...
+});
+discovery.start();
+```
+
+[`examples/omvnet`](examples/omvnet) does both from the command line:
+
+```sh
+omvnet setup E: wifi "My Network" secret   # or: ethernet, disabled
+omvnet find                                # omv-004732634236:192.168.1.20:43985
+omvstream omv-004732634236:192.168.1.20:43985
+```
 
 ## What's in the library
 
@@ -124,6 +171,7 @@ something else, subclass `OMVPort`.
 | `omv_camera.h` | `OMVCamera`: the camera API -- connect, scripts, stdout, frames, channels, profiler, system and memory info |
 | `omv_port.h` | `OMVPort` and its serial and network implementations |
 | `omv_transport.h` | `OMVTransport`: packet framing, CRCs, sequence numbers, fragments, ACKs and events |
+| `omv_netdebug.h` | Network debugging: the camera's `boot.py` (`OMVNetworkDebug`) and finding cameras (`OMVNetworkDiscovery`) |
 | `omv_image.h` | Frame decoding (binary, grayscale, RGB565, ARGB8, JPEG, PNG) to `QImage` |
 | `omv_constants.h` | Protocol opcodes, flags, status codes and channel ioctls |
 | `omv_crc.h` | The protocol's CRC-16 and CRC-32 |
@@ -140,8 +188,11 @@ corrupted, stale and duplicated packets, so no hardware is needed:
 ctest --test-dir build --output-on-failure
 ```
 
-Set `OMV_TEST_LOG=1` to see the library's log while they run. For coverage, configure with
-`-DOPENMV_QT_COVERAGE=ON`, run the tests and then `gcovr --filter src/ build`.
+Set `OMV_TEST_LOG=1` to see the library's log while they run. The tests cover every line and
+function of the library, and CI keeps it that way. For coverage, configure with
+`-DOPENMV_QT_COVERAGE=ON`, run the tests and then
+`gcovr --filter src/ --exclude-noncode-lines build`. Another test compiles the camera agent with
+CPython, to catch a syntax error before a camera does.
 
 ## Contributing to the project
 
@@ -179,7 +230,3 @@ when sending pull requests upstream. In general, the pull request should:
 * Commit subject line should be less than 78 characters, and match this pattern:
   * `<scope>:<1 space><description><.>`
 * Come with tests for what it changes; CI must pass.
-
-## License
-
-MIT. See [LICENSE](LICENSE).

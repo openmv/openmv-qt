@@ -57,8 +57,9 @@ jobs:
         run: ctest --test-dir build --build-config Release --output-on-failure
 
   # ---------------------------------------------------------------------------
-  # 2) Coverage (Linux, gcov). The gate holds line coverage at 90%; the report
-  #    goes to Codecov for the badge and per-PR diffs.
+  # 2) Coverage (Linux, gcov). The gate holds line and function coverage at 100%
+  #    (lines marked GCOVR_EXCL_LINE say why they can't run in a test); the
+  #    report goes to Codecov for the badge and per-PR diffs.
   # ---------------------------------------------------------------------------
   coverage:
     name: coverage
@@ -91,11 +92,11 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Coverage report (gate at 90% of lines)
+      - name: Coverage report (gate at 100% of lines and functions)
         run: >
           gcovr --root . --filter src/ build
-          --exclude-unreachable-branches --exclude-throw-branches
-          --xml coverage.xml --print-summary --fail-under-line 90
+          --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines
+          --xml coverage.xml --print-summary --fail-under-line 100 --fail-under-function 100
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v5
@@ -130,8 +131,11 @@ jobs:
           cmake --build build --parallel
           cmake --install build --prefix "$RUNNER_TEMP/openmv-qt"
 
-      - name: Build the example against the installed package
+      - name: Build the examples against the installed package
         run: |
-          cmake -S examples/omvstream -B build-example -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/openmv-qt;$QT_ROOT_DIR"
-          cmake --build build-example
-          test -x build-example/omvstream
+          for example in omvstream omvnet; do
+            cmake -S examples/$example -B build-$example -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/openmv-qt;$QT_ROOT_DIR"
+            cmake --build build-$example
+            test -x build-$example/$example
+          done
+          test -f "$RUNNER_TEMP/openmv-qt/share/openmv-qt/omv_network_agent.py"

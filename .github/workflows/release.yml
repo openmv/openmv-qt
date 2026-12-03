@@ -1,0 +1,45 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes a GitHub release: a source zip, with that version's CHANGELOG
+# section as the notes. The tag has to match project(VERSION) in CMakeLists.txt.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the CMake version
+        id: version
+        run: |
+          version=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} doesn't match CMakeLists.txt version ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Package the sources
+        run: |
+          name=openmv-qt-${{ steps.version.outputs.version }}
+          git archive --format=zip --prefix="${name}/" -o "${name}.zip" HEAD
+
+      - name: Release notes from the changelog
+        run: |
+          awk -v v="${{ steps.version.outputs.version }}" '
+            /^## \[/ { on = index($0, "[" v "]") > 0; next }
+            /^\[[0-9]/ { next }
+            on' CHANGELOG.md > notes.md
+          test -s notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: openmv-qt ${{ steps.version.outputs.version }}
+          body_path: notes.md
+          files: openmv-qt-${{ steps.version.outputs.version }}.zip
