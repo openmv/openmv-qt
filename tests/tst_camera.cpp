@@ -477,6 +477,7 @@ private slots:
         QVERIFY(!dev.events);
         dev.setFrame(FakeDevice::frame(2, 2, PIXFORMAT_GRAYSCALE, QByteArray(4, '\0')));
         QVERIFY(cam.frameReady());
+        QVERIFY(!cam.frameReady(true)); // without events there's no event state to report
         QVERIFY(!cam.scriptRunning());
         QCOMPARE(cam.frameReadyAndScriptRunning(), qMakePair(true, false));
         cam.stop(); // without events a stop expects a resync
@@ -596,6 +597,7 @@ private slots:
     void printSystemInfo()
     {
         QStringList lines;
+        enableTestLogging(true);
         OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
         Rig r;
         r.cam.connect();
@@ -687,8 +689,9 @@ private slots:
         FakeDevice dev;
         FakePort *port = new FakePort(&dev);
         OMVCamera cam(port, true, true, false, true, 0.3, 3, 4096, 0.0);
-        QVERIFY_THROWS_EXCEPTION(OMVPException, cam.memoryStats());
-        QVERIFY_THROWS_EXCEPTION(OMVPException, cam.setStreamSource(1));
+        QVERIFY(cam.memoryStats().isEmpty()); // no protocol version known: unsupported
+        cam.setStreamSource(1);
+        QVERIFY(dev.opcodes.isEmpty());       // nothing was sent
         delete port;
     }
 
@@ -855,6 +858,191 @@ private slots:
         r.dev.channel(FakeDevice::STDOUT).data = "abc";
         r.dev.replyWith[OMVPOpcode::CHANNEL_READ] = QByteArray();
         QVERIFY(r.cam.channelRead(QStringLiteral("stdout"), 3).isEmpty());
+    }
+
+    // An open port isn't a connection, and a port that went away ends one cleanly.
+    void connectionLifecycle()
+    {
+        Rig r;
+        QVERIFY(!r.cam.isConnected()); // the port is open, but nothing is connected yet
+        r.cam.connect();
+        delete r.port;                 // unplugged
+        QVERIFY(!r.cam.isConnected());
+        r.cam.disconnect();
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.cam.connect());
+    }
+
+    void moreEvents()
+    {
+        Rig r;
+        r.cam.connect();
+        const int lists = r.dev.opcodes.count(OMVPOpcode::CHANNEL_LIST);
+        r.port->inject(r.dev.emitEvent(0, OMVPEventType::CHANNEL_UNREGISTERED));
+        r.port->inject(r.dev.emitEvent(FakeDevice::STDOUT, 0xFFFF)); // output waiting
+        r.cam.pollEvents();
+        r.cam.readDynamicChannels(); // the channel list is refreshed first
+        QCOMPARE(r.dev.opcodes.count(OMVPOpcode::CHANNEL_LIST), lists + 1);
+    }
+
+    // A name that fills all 14 bytes has no terminator.
+    void fullLengthChannelNames()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.addChannel(5, "fourteen_chars", FakeDevice::READ | FakeDevice::DYNAMIC).data = "x";
+        QByteArray list;
+        for (const FakeDevice::Channel &c : std::as_const(r.dev.channels)) {
+            list.append(char(c.id)).append(char(c.flags));
+            QByteArray name = c.name.left(14);
+            list.append(name).append(QByteArray(14 - name.size(), '\0'));
+        }
+        r.dev.replyWith[OMVPOpcode::CHANNEL_LIST] = list;
+        r.cam.stop(); // refreshes the list
+        QVERIFY(r.cam.hasChannel(QStringLiteral("fourteen_chars")));
+    }
+
+    void withoutCrcOrSequenceNumbers()
+    {
+        FakeDevice dev;
+        FakePort *port = new FakePort(&dev);
+        OMVCamera cam(port, false, false, false, true, 0.3, 3, 4096, 0.0);
+        cam.connect();
+        QVERIFY(!dev.crc);
+        QVERIFY(!dev.seq);
+        dev.channel(FakeDevice::STDOUT).data = "plain";
+        QCOMPARE(cam.readStdout(), QStringLiteral("plain"));
+        QVERIFY(!cam.frameReady(true)); // with events: the event state, no command
+        cam.disconnect();
+        delete port;
+    }
+
+    void stopWithoutAStdinChannel()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.replyWith[OMVPOpcode::CHANNEL_LIST] = QByteArray();
+        r.cam.stop();
+        QCOMPARE(r.dev.stops, 0);
+    }
+
+    // Frame formats with and without raw streaming: only JPEG and PNG in raw mode resize the
+    // stream and drop the frame; a raw-mode raw frame sizes the stream for its format.
+    void frameFormatsAndRawMode()
+    {
+        Rig r;
+        r.cam.connect();
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+
+        OMVFrame f;
+        r.dev.setFrame(FakeDevice::frame(8, 8, PIXFORMAT_PNG, png));
+        QVERIFY(r.cam.readFrame(f)); // not raw: a PNG frame is just a frame
+        QCOMPARE(f.image.size(), QSize(8, 8));
+
+        r.cam.streaming(true, true);
+        r.dev.setFrame(FakeDevice::frame(4, 4, PIXFORMAT_GRAYSCALE, QByteArray(16, '\0')));
+        QVERIFY(r.cam.readFrame(f)); // raw grayscale in raw mode: kept
+        QVERIFY(r.cam.streamingResolution().width() > 0);
+    }
+
+    // The stream buffer size is the camera's say-so: none at all, or an absurd one, still
+    // yields a sane stream size, quickly.
+    void streamBufferSizesFromTheCamera()
+    {
+        for (uint32_t kb : {0u, 0xFFFFFFFFu}) {
+            Rig r;
+            r.dev.streamBufferKb = kb;
+            r.cam.connect();
+            r.cam.streaming(true, true);
+            r.dev.setFrame(FakeDevice::frame(4, 4, PIXFORMAT_RGB565, QByteArray(32, '\0')));
+            QElapsedTimer t;
+            t.start();
+            OMVFrame f;
+            r.cam.readFrame(f);
+            QVERIFY(t.elapsed() < 1000);
+            QVERIFY(r.cam.streamingResolution().width() <= 65536);
+            r.cam.printSystemInfo(); // a zero size isn't printed
+        }
+    }
+
+    // A max payload below the protocol's minimum -- the camera's or ours -- is refused.
+    void invalidMaxPayloads()
+    {
+        {
+            Rig r;
+            QByteArray caps(16, '\0');
+            caps[0] = char(0x0F);
+            caps[4] = char(8); // max payload 8
+            r.dev.replyWith[OMVPOpcode::PROTO_GET_CAPS] = caps;
+            QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.connect());
+        }
+        {
+            Rig r(false, 20);
+            QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.connect());
+        }
+    }
+
+    void profilerModeInclusive()
+    {
+        Rig r;
+        r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+        r.cam.connect();
+        r.cam.profilerMode(false);
+        QCOMPARE(r.lastIoctl(OMVPChannelIOCTL::PROFILE_MODE)->args, QList<uint32_t>({0}));
+    }
+
+    // Unsent bytes that drain while disconnecting; a port closed under a session.
+    void disconnectEdges()
+    {
+        Rig r;
+        r.cam.connect();
+        r.port->drainAfter(1);
+        r.cam.disconnect();
+        r.cam.connect();
+        r.port->close();
+        QVERIFY(!r.cam.isConnected());
+    }
+
+    // With events, frameReady(true) reports the last frame event without asking.
+    void frameReadyFromTheEvent()
+    {
+        Rig r;
+        r.cam.connect();
+        QVERIFY(!r.cam.frameReady(true));
+        r.port->inject(r.dev.emitEvent(FakeDevice::STREAM_CH, 0xFFFF));
+        r.cam.pollEvents();
+        QVERIFY(r.cam.frameReady(true));
+    }
+
+    // Every pixel format, in raw mode and not; a JPEG in raw mode resizes the stream and is
+    // dropped.
+    void everyFormatInEveryMode()
+    {
+        Rig r;
+        r.cam.connect();
+        const QList<QPair<uint32_t, QByteArray>> raws = {
+            {PIXFORMAT_BINARY, QByteArray(4 * 4, '\0')},
+            {PIXFORMAT_GRAYSCALE, QByteArray(32 * 4, '\0')},
+            {PIXFORMAT_RGB565, QByteArray(32 * 4 * 2, '\0')},
+            {PIXFORMAT_ARGB8, QByteArray(32 * 4 * 4, '\0')},
+        };
+        for (bool raw : {false, true}) {
+            r.cam.streaming(true, raw);
+            for (const auto &fmt : raws) {
+                r.dev.setFrame(FakeDevice::frame(32, 4, fmt.first, fmt.second));
+                OMVFrame f;
+                QVERIFY(r.cam.readFrame(f));
+            }
+        }
+        const QSize before = r.cam.streamingResolution();
+        r.dev.setFrame(FakeDevice::frame(16, 8, PIXFORMAT_JPEG, jpeg(16, 8)));
+        OMVFrame f;
+        QVERIFY(!r.cam.readFrame(f)); // raw mode, but a JPEG came: dropped...
+        QVERIFY(r.cam.streamingResolution() != before); // ...and the stream resized for RGB565
     }
 };
 

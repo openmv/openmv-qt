@@ -6,6 +6,7 @@
  */
 
 #include "omv_netdebug.h"
+#include "testlog.h"
 
 #include <QtCore/QFile>
 #include <QtNetwork/QUdpSocket>
@@ -112,6 +113,8 @@ class TestNetDebug : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase() { enableTestLogging(); }
+
     void hostNames()
     {
         QCOMPARE(OMVNetworkDebug::hostName(QStringLiteral("004732634236")),
@@ -274,6 +277,22 @@ private slots:
         QVERIFY(OMVNetworkDebug::parseMdnsARecords(full.left(15)).isEmpty());
         QVERIFY(OMVNetworkDebug::parseMdnsARecords(full.left(full.size() - 8)).isEmpty());
         QVERIFY(OMVNetworkDebug::parseMdnsARecords(full.left(full.size() - 2)).isEmpty());
+
+        // Cut short inside the first of two questions.
+        QByteArray question = header(2, 1);
+        putName(question, "omv-1.local");
+        QVERIFY(OMVNetworkDebug::parseMdnsARecords(question.left(question.size() - 3)).isEmpty());
+
+        // Cut short inside a compression pointer.
+        QByteArray pointer = header(0, 1);
+        pointer.append(char(0xC0));
+        QVERIFY(OMVNetworkDebug::parseMdnsARecords(pointer).isEmpty());
+
+        // An A record whose address isn't 4 bytes is skipped.
+        QByteArray odd = header(0, 1);
+        putName(odd, "omv-1.local");
+        putRecord(odd, 1, QByteArray(6, '\x01'));
+        QVERIFY(OMVNetworkDebug::parseMdnsARecords(odd).isEmpty());
 
         // A compression pointer to itself: followed a bounded number of times, then given up on.
         QByteArray loop = header(0, 1);

@@ -66,6 +66,10 @@ private slots:
         OMVDebug::setEnabled(false);
         QVERIFY(!OMVDebug::isEnabled());
         omvDebug() << "hidden";
+        omvDebug().noquote().nospace() << QStringLiteral("a") << 1;
+        omvDebug().space() << "x" << Qt::hex << 255;
+        omvDebug(true) << "gated on";   // the same strings as below, with logging on
+        omvDebug(false) << "gated off";
         QVERIFY(lines.isEmpty());
 
         OMVDebug::setEnabled(true);
@@ -82,6 +86,9 @@ private slots:
         QCOMPARE(lines.at(1).trimmed(), QStringLiteral("ab"));
         QCOMPARE(lines.at(2).trimmed(), QStringLiteral("x ff"));
         QCOMPARE(lines.at(3).trimmed(), QStringLiteral("gated on"));
+
+        omvDebug(); // nothing said: nothing sent
+        QCOMPARE(lines.size(), 4);
 
         OMVDebug::setSink(nullptr);
         omvDebug() << "no sink"; // dropped, not printed

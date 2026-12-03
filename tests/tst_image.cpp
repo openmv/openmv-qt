@@ -39,6 +39,38 @@ class TestImage : public QObject
 private slots:
     void initTestCase() { enableTestLogging(); }
 
+    // A corrupt frame header's size never reaches the arithmetic.
+    void outOfRangeSizes()
+    {
+        const QByteArray data(16, '\0');
+        QVERIFY(convert_to_rgb888(data, -4, 4, PIXFORMAT_GRAYSCALE).isNull());
+        QVERIFY(convert_to_rgb888(data, 4, -4, PIXFORMAT_GRAYSCALE).isNull());
+        QVERIFY(convert_to_rgb888(data, kMaxDimension + 1, 1, PIXFORMAT_GRAYSCALE).isNull());
+        QVERIFY(convert_to_rgb888(data, 1, kMaxDimension + 1, PIXFORMAT_GRAYSCALE).isNull());
+    }
+
+    // Without somewhere to put the format name, every format still decodes.
+    void withoutAFormatName()
+    {
+        QVERIFY(!convert_to_rgb888(QByteArray(4, '\0'), 32, 1, PIXFORMAT_BINARY).isNull());
+        QVERIFY(!convert_to_rgb888(QByteArray(4, '\0'), 2, 2, PIXFORMAT_GRAYSCALE).isNull());
+        QVERIFY(!convert_to_rgb888(QByteArray(8, '\0'), 2, 2, PIXFORMAT_RGB565).isNull());
+        QVERIFY(!convert_to_rgb888(QByteArray(16, '\0'), 2, 2, PIXFORMAT_ARGB8).isNull());
+        QImage img(4, 2, QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        for (const char *format : {"JPG", "PNG"}) {
+            QByteArray bytes;
+            QBuffer buf(&bytes);
+            buf.open(QIODevice::WriteOnly);
+            img.save(&buf, format);
+            const uint32_t pix = QByteArray(format) == "JPG" ? PIXFORMAT_JPEG : PIXFORMAT_PNG;
+            QVERIFY(!convert_to_rgb888(bytes, 4, 2, pix).isNull());
+            QVERIFY(!convert_to_rgb888(bytes, 0, 2, pix).isNull()); // no size to check against
+            QVERIFY(!convert_to_rgb888(bytes, 4, 0, pix).isNull());
+            QVERIFY(convert_to_rgb888(bytes, 4, 3, pix).isNull());  // right width, wrong height
+        }
+    }
+
     // Zero-sized images: the sizes agree, but there is nothing to wrap.
     void emptyImagesAreNull()
     {

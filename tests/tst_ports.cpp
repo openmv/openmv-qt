@@ -7,6 +7,7 @@
  */
 
 #include "fakedevice.h"
+#include "testlog.h"
 #include "omv_camera.h"
 #include "omv_image.h"
 #include "omv_port.h"
@@ -70,6 +71,7 @@ private slots:
 
     void initTestCase()
     {
+        enableTestLogging();
         m_server = new DeviceServer;
         m_server->moveToThread(&m_thread);
         m_thread.start();

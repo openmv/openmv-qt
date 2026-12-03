@@ -67,7 +67,14 @@ public:
     }
 
     qint64 bytesAvailable() override { return m_rx.size(); }
-    qint64 bytesToWrite() override { return m_stuck ? 1 : 0; }
+    qint64 bytesToWrite() override
+    {
+        if (m_drainAfter > 0) {
+            --m_drainAfter;
+            return 1;
+        }
+        return m_stuck ? 1 : 0;
+    }
 
     bool waitForReadyRead(int msecs) override
     {
@@ -92,6 +99,7 @@ public:
     void throwOnWrite(int kind) { m_throwOnWrite = kind; } // 1: std::runtime_error, 2: an int
     void zeroWrites(int n) { m_zeroWrites = n; }            // accept nothing, as a full buffer would
     void stuck(bool on) { m_stuck = on; }                    // written bytes never drain
+    void drainAfter(int n) { m_drainAfter = n; }             // ...or drain after n looks
 
 private:
     FakeDevice *m_device;
@@ -105,4 +113,5 @@ private:
     int m_throwOnWrite = 0;
     int m_zeroWrites = 0;
     bool m_stuck = false;
+    int m_drainAfter = 0;
 };

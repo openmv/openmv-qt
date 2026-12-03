@@ -12,9 +12,13 @@ target_include_directories(openmv-qt-fakes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 foreach(test crc buffer misc image transport camera ports netdebug)
     add_executable(tst_${test} tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE openmv-qt-fakes Qt6::Test)
+    # Each suite runs twice: with the library's logging on, and off (see testlog.h).
     add_test(NAME ${test} COMMAND tst_${test})
+    add_test(NAME ${test}_quiet COMMAND tst_${test})
     # No display needed; the tests use QImage, never QPixmap or windows.
     set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+    set_tests_properties(${test}_quiet PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;OMV_TEST_QUIET=1" TIMEOUT 120)
 endforeach()
 
 # The embedded agent is compared against its source.

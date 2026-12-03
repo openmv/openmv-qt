@@ -77,8 +77,11 @@ private slots:
 
     void loggingFlags()
     {
+        enableTestLogging(true);
         QVERIFY(OMVTransport::isLoggingEnabled());
         QVERIFY(OMVTransport::isFragmentLoggingEnabled());
+        OMVTransport::setLoggingEnabled(false);
+        QVERIFY(!OMVTransport::isLoggingEnabled());
     }
 
     void encodesPackets()
@@ -359,11 +362,17 @@ private slots:
     void logsUnknownOpcodes()
     {
         QStringList lines;
+        enableTestLogging(true);
         OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
         Rig r;
         r.port.inject(pkt(0, 0, OMVPFlags::EVENT, 0xEE));
         r.transport.recv_packet(true);
         QVERIFY(lines.join(QString()).contains(QStringLiteral("0xEE")));
+        // Flag bits the library doesn't know are logged by number too.
+        r.port.inject(pkt(0, 0, OMVPFlags::EVENT | 0x40, OMVPOpcode::SYS_EVENT));
+        r.port.inject(pkt(0, 0, 0x40, OMVPOpcode::SYS_EVENT));
+        r.transport.recv_packet(true);
+        QVERIFY(lines.join(QString()).contains(QStringLiteral("flags=0x40")));
     }
 
     // Half a header waits for the rest.
@@ -400,6 +409,117 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, later.transport.recv_packet()); // no reply
     }
 #endif
+
+    // Without CRCs or sequence numbers, whatever arrives is taken as it is.
+    void withoutCrcOrSequence()
+    {
+        FakePort port;
+        OMVTransport t(&port, false, false, 4082, 0.2, [](uint8_t, uint16_t) {}, 0.0);
+        port.inject(pkt(9, 2, 0, 0x25, QByteArray("raw"), false));
+        QCOMPARE(t.recv_packet().toByteArray(), QByteArray("raw"));
+        QCOMPARE(t.stats.sequence, 0u);
+    }
+
+    // A retransmission of the packet we're waiting for is that packet; one that isn't, and
+    // doesn't ask for an ACK, is dropped quietly.
+    void retransmissions()
+    {
+        Rig r;
+        r.port.inject(pkt(4, 2, OMVPFlags::RTX, 0x25, QByteArray("old")));
+        r.port.inject(pkt(0, 2, OMVPFlags::RTX | OMVPFlags::ACK_REQ, 0x25, QByteArray("again")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("again"));
+        QCOMPARE(r.port.sent(), pkt(0, 2, OMVPFlags::ACK, 0x25));
+    }
+
+    // A response for the right command on the wrong channel isn't the answer.
+    void staleByChannel()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 3, 0, 0x25, QByteArray("other")));
+        r.port.inject(pkt(1, 2, 0, 0x25, QByteArray("mine")));
+        QCOMPARE(r.transport.recv_packet(false, false, -1, 0x25, 2).toByteArray(), QByteArray("mine"));
+    }
+
+    // A NAK without a status is a failure with status 0.
+    void nakWithoutAStatus()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 0, OMVPFlags::NAK, 0x10));
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.transport.recv_packet());
+    }
+
+    // A packet whose payload is still on its way waits for the rest.
+    void waitsForTheRestOfAPayload()
+    {
+        Rig r;
+        const QByteArray p = pkt(0, 2, 0, 0x25, QByteArray("a whole payload"));
+        r.port.inject(p.left(14));
+        QVERIFY(!r.transport.recv_packet(true).isValid());
+        r.port.inject(p.mid(14));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("a whole payload"));
+    }
+
+    // With fragment logging off, fragments aren't logged -- but a rejected one still is.
+    void fragmentLogging()
+    {
+        enableTestLogging(true);
+        QStringList lines;
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        OMVTransport::setFragmentLoggingEnabled(false);
+        Rig r;
+        r.transport.set_max_message_size(10);
+        r.port.inject(pkt(0, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray(8, 'a')));
+        r.port.inject(pkt(1, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray(8, 'b')));
+        r.port.inject(pkt(2, 3, 0, 0x26, QByteArray("ok")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("ok"));
+        const QString log = lines.join(QString());
+        QVERIFY(log.contains(QStringLiteral("Rjct1")));
+        QCOMPARE(log.count(QStringLiteral("FRAG")), 1); // only the rejected one
+        OMVTransport::setFragmentLoggingEnabled(true);
+    }
+
+    // No port at all.
+    void withoutAPort()
+    {
+        OMVTransport t(nullptr, true, true, 4082, 0.2, [](uint8_t, uint16_t) {}, 0.0);
+        QVERIFY_THROWS_EXCEPTION(OMVPException, t.send_packet(0x00, 0, 0));
+        QVERIFY_THROWS_EXCEPTION(OMVPException, t.recv_packet());
+    }
+
+    // A partly written packet whose rest drains in a moment is fine.
+    void slowWritesDrain()
+    {
+        Rig r;
+        for (int looks : {1, 2}) {
+            r.port.clearSent();
+            r.port.shortWrites(1);
+            r.port.drainAfter(looks);
+            r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0);
+            QCOMPARE(r.port.sent(), pkt(0, 0, 0, OMVPOpcode::PROTO_SYNC));
+        }
+    }
+
+    // A SYNC reply is taken whatever its sequence: it's what resets the sequence.
+    void syncRepliesIgnoreTheSequence()
+    {
+        Rig r;
+        r.port.inject(pkt(42, 0, OMVPFlags::ACK, OMVPOpcode::PROTO_SYNC));
+        QCOMPARE(r.transport.recv_packet().toBool(), true);
+        QCOMPARE(r.transport.stats.sequence, 0u);
+    }
+
+    // The packet log on, with the debug output it goes to off: nothing comes out.
+    void packetLogWithoutDebugOutput()
+    {
+        QStringList lines;
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        OMVDebug::setEnabled(false);
+        OMVTransport::setLoggingEnabled(true);
+        Rig r;
+        r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0);
+        QVERIFY(lines.isEmpty());
+        enableTestLogging();
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTransport)
