@@ -40,6 +40,10 @@ jobs:
           version: ${{ matrix.qt }}
           # Qt 6.12's Windows packages come per toolchain; the action's default arch isn't one.
           arch: ${{ runner.os == 'Windows' && 'win64_msvc2022_64' || '' }}
+          # PyPI aqtinstall 3.3.0 looks for Qt 6.12's Windows packages at the old combined path
+          # (qt6_6120/qt6_6120); the fix is only in aqt's git master, so pin a known-good commit
+          # (the same one the OpenMV IDE's CI uses).
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
           modules: qtserialport
           cache: true
 
