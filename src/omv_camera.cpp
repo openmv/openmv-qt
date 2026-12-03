@@ -54,13 +54,12 @@ OMVCamera::~OMVCamera()
 
 // Overall connect budget. The handshake gives up (throws) once this is spent, so a bad link fails
 // cleanly instead of churning resyncs forever. Actual give-up is this plus one in-flight wait.
-static const qint64 kConnectDeadlineMs = 10000;
 
 void OMVCamera::checkConnectDeadline()
 {
-    if (m_connectDeadlineActive && m_connectDeadline.hasExpired(kConnectDeadlineMs)) {
+    if (m_connectDeadlineActive && m_connectDeadline.hasExpired(m_connectTimeoutMs)) {
         throw OMVPTimeoutException(
-            QStringLiteral("Connect timed out after %1 seconds").arg(kConnectDeadlineMs / 1000));
+            QStringLiteral("Connect timed out after %1 ms").arg(m_connectTimeoutMs));
     }
 }
 
@@ -205,25 +204,13 @@ QByteArray OMVCamera::sendCmdWaitResp(uint8_t opcode,
         QVariant resp = transport->recv_packet(false, opcode == OMVPOpcode::CHANNEL_SIZE,
                                                -1, int(opcode), int(channel));
 
-        if ((opcode == OMVPOpcode::CHANNEL_LOCK || opcode == OMVPOpcode::CHANNEL_UNLOCK) &&
-            resp.canConvert<bool>()) {
+        // A response is its payload (a QByteArray), or a bool: true for a bare ACK, false for BUSY.
+        if (opcode == OMVPOpcode::CHANNEL_LOCK || opcode == OMVPOpcode::CHANNEL_UNLOCK) {
             return QByteArray(1, resp.toBool());
         }
 
-        if (!resp.isValid()) {
-            return QByteArray();
-        }
-
-        if (resp.canConvert<QByteArray>()) {
-            return resp.toByteArray();
-        }
-
-        // ACK-only (True in Python)
-        if (resp.canConvert<bool>() && resp.toBool()) {
-            return QByteArray();
-        }
-
-        return QByteArray();
+        // Test the type, not canConvert(): a bool converts to the bytes "true" and "false".
+        return (resp.typeId() == QMetaType::QByteArray) ? resp.toByteArray() : QByteArray();
     } catch (const OMVPException &e) {
         omvDebug() << "❌ sendCmdWaitResp exception:" << e.what();
         // Gracefully handle channel size requests during disconnect.
@@ -259,7 +246,7 @@ void OMVCamera::handleEvent(uint8_t channel_id, uint16_t event)
         if (static_cast<uint16_t>(event) <= static_cast<uint16_t>(OMVPEventType::SOFT_REBOOT)) {
             event_name = eventTypeName(event);
         } else {
-            event_name = QStringLiteral("0x%1").arg(event, 4, 16, QChar('0')).toUpper();
+            event_name = (QStringLiteral("0x") + QStringLiteral("%1").arg(event, 4, 16, QChar('0')).toUpper());
         }
 
         omvDebug().noquote() << "🔔 System Event: channel=system, event=" << event_name;
@@ -336,13 +323,14 @@ void OMVCamera::resync(bool grace_timeout)
         const double attemptTimeoutSec = grace_timeout
             ? (attempt ? graceTimeoutSec : qMax(timeoutSec, graceTimeoutSec))
             : graceTimeoutSec;
-        // Use the protocol defaults for the initial connection
-        transport = new OMVTransport(serial,
+        // Use the protocol defaults for the initial connection. (The two lines marked excluded from
+        // coverage are only the compiler's cleanup for an exception thrown while constructing.)
+        transport = new OMVTransport(serial, // GCOVR_EXCL_LINE
                                      /*crc*/ true,
                                      /*seq*/ true,
                                      /*max_payload*/ OMVProto::MIN_PAYLOAD_SIZE,
                                      /*timeout*/ attemptTimeoutSec,
-                                     /*event_callback*/ [this](uint8_t ch, uint16_t ev) {
+                                     /*event_callback*/ [this](uint8_t ch, uint16_t ev) { // GCOVR_EXCL_LINE
                                          this->handleEvent(ch, ev);
                                      },
                                      /*drop_rate*/ dropRate);
@@ -581,15 +569,13 @@ uint8_t OMVCamera::getChannelId(const QString &name)
     return channelsByName.value(name, 0);
 }
 
-QString OMVCamera::getChannelName(uint8_t channel_id) const
+void OMVCamera::retryIfFailedVoid(const std::function<void()> &f)
 {
-    /*
-        Get channel name by ID
-    */
-    if (channelsById.contains(channel_id)) {
-        return channelsById.value(channel_id).name;
+    try {
+        f();
+    } catch (const OMVPResyncException &) {
+        f();
     }
-    return QString();
 }
 
 // Public high-level API (Python @retry_if_failed equivalents)
@@ -1687,11 +1673,10 @@ void OMVCamera::printSystemInfo()
 
 QSize OMVCamera::bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio)
 {
-    if (!maxBytes || !ratio.width() || !ratio.height()) {
-        return QSize(0, 0);
-    }
+    // The largest even width x height in the given aspect ratio that fits in maxBytes (bpp 0 is
+    // 1-bit binary, stored in 32-bit words per row). (0, 0) when nothing fits.
 
-    // Reduce aspect ratio (inline gcd).
+    // Reduce the aspect ratio (inline gcd).
     int a = ratio.width();
     int b = ratio.height();
 
@@ -1701,25 +1686,22 @@ QSize OMVCamera::bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio)
         b = t;
     }
 
-    int aw = ratio.width() / a;
-    int ah = ratio.height() / a;
-    int64_t maxPixels = bpp ? (maxBytes / bpp) : maxBytes;
-
-    if (!maxPixels) {
-        return QSize(0, 0);
-    }
+    const int aw = ratio.width() / a;
+    const int ah = ratio.height() / a;
+    const int64_t maxPixels = bpp ? (maxBytes / bpp) : maxBytes;
 
     // Start with the widest possible width.
+    QSize best(0, 0);
     for (int64_t w = maxPixels & ~1; w >= 2; w -= 2) {
-        // Height from aspect ratio (floor).
-        int64_t h = ((w * ah) / aw) & ~1;
+        const int64_t h = ((w * ah) / aw) & ~1;
 
         if ((h >= 2) && ((bpp ? (w * h) : (((w + 31) / 32) * 4 * h)) <= maxPixels)) {
-            return QSize(w, h);
+            best = QSize(int(w), int(h));
+            break;
         }
     }
 
-    return QSize(0, 0);
+    return best;
 }
 
 } // namespace omv

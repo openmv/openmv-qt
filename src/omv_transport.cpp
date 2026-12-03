@@ -14,6 +14,8 @@
 #include "omv_crc.h"
 #include "omv_transport.h"
 
+#include <utility>
+
 #include <QtCore/QBuffer>
 #include <QtCore/QDateTime>
 
@@ -147,7 +149,7 @@ QString OMVTransport::_format_flags(uint8_t flags) const
     if (flags & OMVPFlags::EVENT)    parts << QStringLiteral("EVT");
     if (flags & OMVPFlags::ACK_REQ)  parts << QStringLiteral("ACK_REQ");
 
-    return parts.isEmpty() ? QStringLiteral("0x%1").arg(flags, 2, 16, QChar('0')).toUpper()
+    return parts.isEmpty() ? (QStringLiteral("0x") + QStringLiteral("%1").arg(flags, 2, 16, QChar('0')).toUpper())
                            : parts.join('|');
 }
 
@@ -167,7 +169,7 @@ void OMVTransport::log(int seq,
     */
     QString opcode_str = opcodeName(quint8(opcode));
     if (opcode_str.isEmpty()) {
-        opcode_str = QStringLiteral("0x%1").arg(opcode, 2, 16, QChar('0')).toUpper();
+        opcode_str = (QStringLiteral("0x") + QStringLiteral("%1").arg(opcode, 2, 16, QChar('0')).toUpper());
     }
 
     QString flags_str = _format_flags(uint8_t(flags));
@@ -220,10 +222,6 @@ void OMVTransport::send_packet(uint8_t opcode,
 
     const qsizetype packet_size =
         OMVProto::HEADER_SIZE + length + (length ? OMVProto::CRC_SIZE : 0);
-
-    if (packet_size > pbuf.size()) {
-        throw OMVPException(QStringLiteral("Internal pbuf too small"));
-    }
 
     // Use QDataStream to pack header into preallocated pbuf (no resize)
     QBuffer dev(&pbuf);
@@ -389,12 +387,14 @@ QVariant OMVTransport::recv_packet(bool poll_events, bool short_timeout, qint64 
             log(packet.sequence, packet.channel, packet.opcode, packet.flags, packet.length, "Gap");
         }
 
-        // ACK the received packet
+        // ACK the received packet. The camera matches an ACK by opcode and by the sequence of the
+        // packet it acknowledges, which after a gap isn't the sequence we expected.
         if (packet.flags & OMVPFlags::ACK_REQ) {
             if (drop_rate > 0.0 && QRandomGenerator::global()->generateDouble() < drop_rate) {
                 log(packet.sequence, packet.channel, packet.opcode, OMVPFlags::ACK, 0, "Drop");
             } else {
-                send_packet(packet.opcode, packet.channel, OMVPFlags::ACK);
+                send_packet(packet.opcode, packet.channel, OMVPFlags::ACK, QByteArrayView(),
+                            packet.sequence);
             }
         }
 
@@ -441,53 +441,24 @@ QVariant OMVTransport::recv_packet(bool poll_events, bool short_timeout, qint64 
             continue;
         }
 
-        // Check if this is a fragmented packet
-        if (packet.flags & OMVPFlags::FRAGMENT) {
+        // Reassemble a fragmented response: every fragment but the last carries the FRAGMENT flag.
+        if ((packet.flags & OMVPFlags::FRAGMENT) || !fragments.isEmpty()) {
             fragments.append(packet.payload);
 
-            const qsizetype frag_limit = 1024 * 1024 * 1024;
-
-            if (fragments.size() > frag_limit) {
-                // Treat as overflow / desync.
-                stats.checksum += 1; // closest existing stat; or add stats.overflow
-                log(packet.sequence, packet.channel, packet.opcode,
-                    packet.flags, packet.length, "Rjct1");
-
+            if (fragments.size() > max_message_size) {
+                // A runaway message (its last fragment lost, or a desync): drop it.
+                stats.checksum += 1; // closest existing stat
+                log(packet.sequence, packet.channel, packet.opcode, packet.flags, packet.length, "Rjct1");
                 fragments.clear();
-                // reset parser state to hunt for next sync
-                state = OMVPState::SYNC;
-                // Optional: drop one byte to move forward if buffer is stuck.
-                if (buf.length() > 0) {
-                    buf.consume(1);
-                }
                 continue;
             }
 
-            timer.restart();
-            continue;
-        }
-
-        // Either last fragment or non-fragmented packet
-        if (!fragments.isEmpty()) {
-            fragments.append(packet.payload);
-
-            const qsizetype frag_limit = 1024 * 1024 * 1024;
-
-            if (fragments.size() > frag_limit) {
-                stats.checksum += 1;
-                log(packet.sequence, packet.channel, packet.opcode,
-                    packet.flags, packet.length, "Rjct2");
-
-                fragments.clear();
-                state = OMVPState::SYNC;
-                if (buf.length() > 0) {
-                    buf.consume(1);
-                }
+            if (packet.flags & OMVPFlags::FRAGMENT) {
+                timer.restart();
                 continue;
             }
 
-            packet.payload = fragments;
-            packet.length = uint16_t(fragments.size());
+            packet.payload = std::exchange(fragments, QByteArray());
         }
 
         // Handle NAK flags
@@ -514,8 +485,9 @@ QVariant OMVTransport::recv_packet(bool poll_events, bool short_timeout, qint64 
             return QVariant(false); // BUSY => False
         }
 
-        // Return payload or True for ACK
-        if (!packet.length) {
+        // Return payload or True for ACK. (Test the payload: a reassembled response's size doesn't
+        // fit the 16-bit length field, and a multiple of 64 KB would wrap to 0.)
+        if (packet.payload.isEmpty()) {
             return QVariant(true);
         }
 
@@ -539,9 +511,7 @@ bool OMVTransport::_process(Packet &out_packet)
             // Find sync pattern
             while (buf.length() > 2) {
                 quint16 sync = 0;
-                if (!buf.peek16(sync)) {
-                    return false;
-                }
+                buf.peek16(sync); // can't fail: there are more than 2 bytes
                 if (sync == OMVProto::SYNC_WORD) {
                     state = OMVPState::HEADER;
                     break;
@@ -688,13 +658,6 @@ void OMVTransport::_send_keep_alive()
     // the serial port read call will not return any data until a write to the serial
     // port is done. The contents of that write do not that matter, other than one
     // is completed. Afterwhich, the serial port will resume returning data again.
-
-    /*
-        Send a packet to the camera
-    */
-    if (!serial || !serial->isOpen()) {
-        throw OMVPTimeoutException(QStringLiteral("Serial connection not open"));
-    }
 
     qint64 ret = serial->write(QByteArray(1, char(0x00)));
 

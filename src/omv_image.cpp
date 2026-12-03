@@ -259,7 +259,7 @@ QString get_format_string(uint32_t pixformat)
     if (pixformat == PIXFORMAT_JPEG)      return QStringLiteral("JPEG");
     if (pixformat == PIXFORMAT_PNG)       return QStringLiteral("PNG");
 
-    return QStringLiteral("0x%1").arg(pixformat, 8, 16, QChar('0')).toUpper();
+    return (QStringLiteral("0x") + QStringLiteral("%1").arg(pixformat, 8, 16, QChar('0')).toUpper());
 }
 
 } // namespace omv

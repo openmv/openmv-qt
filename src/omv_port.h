@@ -151,7 +151,7 @@ class OMVPortFactory
 public:
     static OMVPort *createPort(const QString &name, QObject *parent = nullptr) {
         if(!QSerialPortInfo(name).isNull()) {
-            return new OMVSerialPort(name, parent);
+            return new OMVSerialPort(name, parent); // GCOVR_EXCL_LINE: needs a serial port present
         } else {
             // A name that isn't a serial port is a network entry ("name:ip:port") discovered via
             // mDNS.

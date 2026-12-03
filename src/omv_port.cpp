@@ -88,7 +88,7 @@ bool OMVSerialPort::open(QIODevice::OpenMode mode)
     }
     else
     {
-        ok = false;
+        ok = false; // GCOVR_EXCL_LINE: only if Windows can't hand back an open port's handle
     }
 #endif
 

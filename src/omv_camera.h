@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QtCore/QByteArray>
 #include <QtCore/QPointer>
 #include <QtCore/QHash>
@@ -53,6 +55,8 @@ public:
 
     // Context-like usage (manual in C++)
     void connect();
+    // How long connect() keeps trying before it gives up (default 10 s).
+    void setConnectTimeout(int ms) { m_connectTimeoutMs = ms; }
     void disconnect();
 
     bool isConnected() const;
@@ -152,27 +156,19 @@ private:
     // resync, and steps retry), so cap the whole thing. Active only during connect().
     QElapsedTimer m_connectDeadline;
     bool m_connectDeadlineActive = false;
+    int m_connectTimeoutMs = 10000;
     void checkConnectDeadline(); // throws OMVPTimeoutException once the connect budget is spent
 
     // Helper: retry-on-resync (decorator equivalent)
+    // Runs f; if it ends in a resync (OMVPResyncException), runs it once more.
+    void retryIfFailedVoid(const std::function<void()> &f);
+
     template <typename F>
     auto retryIfFailed(F f) -> decltype(f())
     {
-        try {
-            return f();
-        } catch (const OMVPResyncException &) {
-            return f();
-        }
-    }
-
-    template <typename F>
-    void retryIfFailedVoid(F f)
-    {
-        try {
-            f();
-        } catch (const OMVPResyncException &) {
-            f();
-        }
+        decltype(f()) result{};
+        retryIfFailedVoid([&result, &f]() { result = f(); });
+        return result;
     }
 
     void handleEvent(uint8_t channel_id, uint16_t event);
@@ -202,7 +198,6 @@ private:
 
     // Helpers: get channel id/name
     uint8_t getChannelId(const QString &name);
-    QString getChannelName(uint8_t channel_id) const;
 
     QSize bestFitAspect(uint32_t maxBytes, int bpp, QSize ratio);
 };

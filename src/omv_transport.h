@@ -54,6 +54,9 @@ public:
     */
     void reset_sequence();
 
+    // The largest response reassembled from fragments before it is dropped as runaway (1 GB).
+    void set_max_message_size(qsizetype size) { max_message_size = size; }
+
     /*
         Update transport capabilities
     */
@@ -167,6 +170,7 @@ private:
 
     // Packet simulation
     double drop_rate;
+    qsizetype max_message_size = qsizetype(1024) * 1024 * 1024;
 
     // Packet buffers for send/recv
     OMVRingBuffer buf;
