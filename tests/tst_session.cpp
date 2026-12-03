@@ -12,6 +12,7 @@
 #include "fakeserver.h"
 #include "fakev1device.h"
 #include "omv_constants.h"
+#include "omv_debug.h"
 #include "omv_image.h"
 #include "omv_session.h"
 #include "testlog.h"
@@ -449,6 +450,236 @@ private slots:
             r.io->close();
             QVERIFY(closed.wait(3000));
         }
+    }
+
+    // ---- the v1 transport (OMVSerialThreadWorker::command) ---------------------------------
+
+    // The largest read the link carries in one go is found by trying sizes from 4096 down,
+    // halving until one comes back whole. (No firmware implements LEARN_MTU, and the IDE only
+    // asks firmware 9.9.9 or later, so in the field the MTU stays at its 1 GB default.)
+    void v1LearnsTheMtu()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.maxLearnMtu = 600; }); // 4095, 2047 and 1023 fail; 511 works
+
+        QSignalSpy learned(r.io, &OMVSession::learnedMTU);
+        r.io->learnMTU();
+        QVERIFY(learned.wait(5000));
+        QCOMPARE(learned.at(0).at(0).toBool(), true);
+        QCOMPARE(r.dev.opcodes.count(uint8_t(0x84)), 4);
+
+        // A 2000-byte frame is now read in four pieces (3 x 511 and the rest) and put together.
+        const QByteArray pixels(50 * 40, '\x40');
+        r.camera([&](FakeV1Device &d) { d.opcodes.clear(); d.setFrame(50, 40, 1, pixels); });
+        QSignalSpy frame(r.io, &OMVSession::frameBufferData);
+        QSignalSpy empty(r.io, &OMVSession::frameBufferEmpty);
+        r.io->frameSizeDump();
+        QVERIFY(frame.wait(5000));
+        QCOMPARE(frame.at(0).at(0).value<QPixmap>().size(), QSize(50, 40));
+        QCOMPARE(r.dev.opcodes.count(uint8_t(0x82)), 4);
+        QCOMPARE(empty.size(), 1); // one frame, reported once
+        QCOMPARE(empty.at(0).at(0).toBool(), false);
+
+        // If a piece comes back short, the frame is dropped once the last piece is in.
+        r.camera([&](FakeV1Device &d) { d.setFrame(50, 40, 1, pixels); d.shortReplies = 100; });
+        r.io->frameSizeDump();
+        QTRY_COMPARE_WITH_TIMEOUT(empty.size(), 2, 8000);
+        QCOMPARE(frame.size(), 1);
+    }
+
+    void v1FailsToLearnTheMtu()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.maxLearnMtu = 0; }); // nothing ever comes back
+
+        QSignalSpy learned(r.io, &OMVSession::learnedMTU);
+        r.io->learnMTU();
+        QVERIFY(learned.wait(5000));
+        QCOMPARE(learned.at(0).at(0).toBool(), false);
+        QVERIFY(r.io->getTimeout());
+
+        // The port was dropped: the next command fails without a camera, and so does learning.
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        r.io->getScriptRunning();
+        QVERIFY(running.wait(3000));
+        QVERIFY(r.io->getTimeout());
+        r.io->learnMTU();
+        QVERIFY(learned.wait(3000));
+        QCOMPARE(learned.at(1).at(0).toBool(), false);
+    }
+
+    // A v2 camera that is already talking (a running script's events) is recognized from what
+    // arrives while the probe drains the port: nothing is written to find out.
+    void probeRecognizesAV2CameraByItsTraffic_data()
+    {
+        QTest::addColumn<bool>("split");
+        QTest::newRow("whole") << false;
+        QTest::newRow("split") << true;
+    }
+
+    void probeRecognizesAV2CameraByItsTraffic()
+    {
+        QFETCH(bool, split);
+        V2 r;
+        QVERIFY(r.open());
+        QByteArray event;
+        r.camera([&event](FakeDevice &d) { event = d.emitEvent(FakeDevice::STDOUT, 0xFFFF); });
+        r.server.send("some REPL text\r\n" + event);
+        QTest::qWait(50);
+
+        QSignalSpy detected(r.io, &OMVSession::protocolVersionDone);
+        r.io->checkProtocolVerison(split);
+        QVERIFY(detected.wait(3000));
+        QVERIFY(r.io->v2ProtocolEnabled());
+        QVERIFY(r.dev.opcodes.isEmpty()); // the probe was never written
+    }
+
+    // The v1 debug log: off, commands (1), plus the chunk reads that make up frames and print
+    // output (2), plus a hex preview of each payload (3).
+    void v1DebugLog()
+    {
+        QStringList lines;
+        enableTestLogging(true);
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+
+        V1 r;
+        QVERIFY(r.connect());
+        auto readFrame = [&] {
+            r.camera([](FakeV1Device &d) { d.setFrame(8, 4, 1, QByteArray(32, '\x40')); });
+            QSignalSpy empty(r.io, &OMVSession::frameBufferEmpty);
+            r.io->frameSizeDump();
+            QVERIFY(empty.wait(3000));
+        };
+
+        OMVSerialThread::setDebugLevel(1);
+        lines.clear();
+        readFrame();
+        QString log = lines.join(QString());
+        QVERIFY(log.contains(QStringLiteral("FRAME_SIZE")));
+        QVERIFY(!log.contains(QStringLiteral("FRAME_DUMP"))); // a chunk read: level 2
+        QVERIFY(!log.contains(QStringLiteral("bytes=")));
+
+        OMVSerialThread::setDebugLevel(2);
+        lines.clear();
+        readFrame();
+        log = lines.join(QString());
+        QVERIFY(log.contains(QStringLiteral("FRAME_DUMP")));
+        QVERIFY(!log.contains(QStringLiteral("bytes=")));
+
+        OMVSerialThread::setDebugLevel(3);
+        lines.clear();
+        readFrame();
+        QSignalSpy started(r.io, &OMVSession::scriptExecDone);
+        r.io->scriptExec("x=1\n"); // its payload is a write with no opcode of its own
+        QVERIFY(started.wait(3000));
+        log = lines.join(QString());
+        QVERIFY(log.contains(QStringLiteral("bytes=30 82"))); // the FRAME_DUMP command's bytes
+        QVERIFY(log.contains(QStringLiteral("bytes=78 3d 31 0a"))); // the script
+
+        // A failed read is logged too; so is one cut short by a stall.
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        lines.clear();
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        r.io->getScriptRunning();
+        QVERIFY(running.wait(5000));
+        QVERIFY(lines.join(QString()).contains(QStringLiteral("FAIL")));
+
+        OMVSerialThread::setDebugLevel(0);
+    }
+
+    void v1StalledReadsAreLogged()
+    {
+        QStringList lines;
+        enableTestLogging(true);
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        OMVSerialThread::setDebugLevel(1);
+
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion(); // abort-okay: gives up on the stall, as a result
+        QVERIFY(version.wait(5000));
+        QVERIFY(lines.join(QString()).contains(QStringLiteral("[stall]")));
+        OMVSerialThread::setDebugLevel(0);
+    }
+
+    // A reply that comes back short is a timeout, like none at all.
+    void v1ShortRepliesTimeOut()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.shortReplies = 1; });
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        r.io->getScriptRunning();
+        QVERIFY(running.wait(5000));
+        QVERIFY(r.io->getTimeout());
+    }
+
+    // The settings can make every command wait a moment after it, for cameras that need it.
+    void v1PerCommandWait()
+    {
+        QJsonDocument doc = settings();
+        QJsonObject root = doc.object();
+        QJsonObject protocol = root.value(QStringLiteral("protocol")).toObject();
+        QJsonObject v1 = protocol.value(QStringLiteral("v1")).toObject();
+        v1[QStringLiteral("overridePerCommandWait")] = 20;
+        v1[QStringLiteral("overrideWriteTimeout")] = 1000;
+        protocol[QStringLiteral("v1")] = v1;
+        root[QStringLiteral("protocol")] = protocol;
+
+        V1 r{QJsonDocument(root)};
+        QVERIFY(r.connect());
+        QElapsedTimer t;
+        t.start();
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        for (int i = 0; i < 5; ++i) {
+            r.io->getScriptRunning();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(running.size(), 5, 5000);
+        QVERIFY(t.elapsed() >= 100); // five commands, 20 ms after each
+    }
+
+    // ---- opening and closing -----------------------------------------------------------------
+
+    // Opening again replaces the port (and, for v2, the camera on it).
+    void reopens()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+
+        QVERIFY(r.open());
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+        QCOMPARE(version.at(1), QVariantList({6, 0, 0}));
+    }
+
+    // Closing a connected v2 camera disconnects it, and v2 mode ends.
+    void v2ClosesAConnectedCamera()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        r.io->close();
+        QVERIFY(closed.wait(3000));
+        QVERIFY(!r.io->v2ProtocolEnabled());
+        QVERIFY(!r.io->getTimeout());
+
+        // With the port closed, v2 commands report a timeout.
+        r.io->forceV2Protocol();
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+        QCOMPARE(version.at(1), QVariantList({0, 0, 0}));
+        QVERIFY(r.io->getTimeout());
     }
 };
 
