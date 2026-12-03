@@ -57,10 +57,10 @@ jobs:
         run: ctest --test-dir build --build-config Release --output-on-failure
 
   # ---------------------------------------------------------------------------
-  # 2) Coverage (Linux, gcov). The tests cover every line and function (lines
-  #    marked GCOVR_EXCL_LINE say why they can't run in a test); the gate is a
-  #    95% floor, so a compiler counting lines differently doesn't break CI. The
-  #    report goes to Codecov for the badge and per-PR diffs.
+  # 2) Coverage (Linux, gcov). The tests cover every line, function and branch
+  #    (lines marked GCOVR_EXCL_LINE or _BR_LINE say why they can't run in a
+  #    test); the gate is a 95% floor, so a compiler counting differently doesn't
+  #    break CI. The report goes to Codecov for the badge and per-PR diffs.
   # ---------------------------------------------------------------------------
   coverage:
     name: coverage
@@ -94,16 +94,27 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Coverage report (gate at 95% of lines and functions)
+      # Branches on lines with new, delete, catch or dynamic_cast are the compiler's (exception
+      # cleanup, null checks), not decisions in the code, so they're left out.
+      - name: Coverage report (gate at 95% of lines, functions and branches)
         run: |
           # On a miss, print the per-file report: it names the uncovered lines.
-          gcovr --root . --filter src/ build             --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines             --xml coverage.xml --txt coverage.txt --print-summary             --fail-under-line 95 --fail-under-function 95 || { grep -v ' 100%' coverage.txt; exit 1; }
+          gcovr --root . --filter src/ build \
+            --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines \
+            --exclude-branches-by-pattern '.*\b(new|delete|catch|dynamic_cast)\b.*' \
+            --xml coverage.xml --txt coverage.txt --print-summary \
+            --fail-under-line 95 --fail-under-function 95 --fail-under-branch 95 \
+            || { grep -v ' 100%' coverage.txt; exit 1; }
 
+      # Only gcovr's report, with its exclusions: left to itself, the uploader also runs gcov
+      # over the build and counts every compiler-generated line and branch.
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.xml
+          disable_search: true
+          plugins: noop
           fail_ci_if_error: false
 
   # ---------------------------------------------------------------------------

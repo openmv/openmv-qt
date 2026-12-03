@@ -188,11 +188,11 @@ corrupted, stale and duplicated packets, so no hardware is needed:
 ctest --test-dir build --output-on-failure
 ```
 
-Set `OMV_TEST_LOG=1` to see the library's log while they run. The tests cover every line and
-function of the library, and CI fails below 95%. For coverage, configure with
-`-DOPENMV_QT_COVERAGE=ON`, run the tests and then
-`gcovr --filter src/ --exclude-noncode-lines build`. Another test compiles the camera agent with
-CPython, to catch a syntax error before a camera does.
+Set `OMV_TEST_LOG=1` to see the library's log while they run. CTest runs every suite twice, with
+the library's logging on and off. The tests cover every line, function and branch of the library,
+and CI fails below 95%. For coverage, configure with `-DOPENMV_QT_COVERAGE=ON`, run the tests,
+then run gcovr as [the CI job](.github/workflows/ci.yml) does. Another test compiles the camera
+agent with CPython, to catch a syntax error before a camera does.
 
 ## Contributing to the project
 

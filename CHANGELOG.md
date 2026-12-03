@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-03
+
+### Fixed
+
+Everything the camera sends is now treated as untrusted:
+
+- A max payload below the protocol's minimum (52 bytes), from the camera or the caller, is
+  refused. Writes were chunked by it, and a tiny one made them loop forever.
+- The stream size is fitted to the camera's buffer size in a bounded search with 64-bit math. An
+  absurd buffer size overflowed an `int`, and made the search take billions of steps.
+- A frame header's width and height must be 0 to 32768 (`kMaxDimension`) before they reach any
+  size arithmetic.
+- Lock replies are checked without indexing past their end.
+
+And:
+
+- The stream size is picked by the frame's pixel format rather than by its name, and the JPEG
+  decoder is asked once instead of twice.
+- `memoryStats()` and `setStreamSource()` on a camera that isn't connected report "unsupported"
+  instead of failing.
+
+### Changed
+
+- The tests cover every branch of the library as well as every line and function, and run with the
+  library's logging both on and off. Codecov reports the CI's coverage numbers.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added
@@ -47,4 +73,5 @@ All notable changes to this project are documented here. The format follows
   wrapped in the 16-bit length field), losing e.g. every raw 256x256 grayscale frame.
 - A bare ACK came back from a command as the bytes `true` instead of an empty payload.
 
+[1.0.1]: https://github.com/openmv/openmv-qt/releases/tag/v1.0.1
 [1.0.0]: https://github.com/openmv/openmv-qt/releases/tag/v1.0.0
