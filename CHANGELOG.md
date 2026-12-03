@@ -11,8 +11,19 @@ All notable changes to this project are documented here. The format follows
 - `OpenMVQt::session` (`src/session`): the OpenMV IDE's serial thread and I/O objects, moved here
   as they were and renamed (`OMVSession`, `OMVSerialThread`, `OMVSerialPortInfo`, in
   `omv::session`), with their sources split by what each part does and the old (v1) protocol in
-  `v1/`. No logic changes. It has no tests of its own yet, so the coverage gate measures
-  `src/protocol` only.
+  `v1/`, and its long functions cut into named steps. No logic changes beyond the fixes below.
+- Tests for the session layer: it runs, with its real thread and queue, against simulated v1 and
+  v2 cameras on a local TCP port. They cover about 70% of its lines so far; the coverage gate
+  still measures `src/protocol` only.
+
+### Fixed
+
+- A failed command's resync could nest without limit when the camera answered the sync but
+  refused or lost everything after it, until the stack ran out. The nesting, which is what retries
+  a lost capabilities packet, now stops at the retry count.
+- A v1 frame read in more than one piece (an MTU smaller than the frame) is put together; each
+  piece used to discard the ones before it. No firmware implements `LEARN_MTU`, so this could not
+  happen in the field.
 
 ### Changed
 
