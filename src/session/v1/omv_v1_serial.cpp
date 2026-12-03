@@ -436,7 +436,7 @@ void OMVSerialThreadWorker::readResponse(const OMVV1Command &command, const QJso
 void OMVSerialThreadWorker::waitAfterCommand(const QJsonObject &obj)
 {
     int per_command_wait = isMacHost() ? 2 : 1;
-    int override_per_command_wait = obj.value(QStringLiteral("overridePerCommandWait")).toInt();
+    int override_per_command_wait = obj.value(QStringLiteral("overridePerCommandWait")).toInt(-1);
     if (override_per_command_wait >= 0) per_command_wait = override_per_command_wait;
 
     if(per_command_wait > 0)

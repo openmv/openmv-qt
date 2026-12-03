@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 - A failed command's resync could nest without limit when the camera answered the sync but
   refused or lost everything after it, until the stack ran out. The nesting, which is what retries
   a lost capabilities packet, now stops at the retry count.
+- The wait after each v1 command (1 ms; 2 ms on macOS) applies again. Its override was read
+  without the "not set" default the other overrides have, so with no setting the wait was 0.
 - A v1 frame read in more than one piece (an MTU smaller than the frame) is put together; each
   piece used to discard the ones before it. No firmware implements `LEARN_MTU`, so this could not
   happen in the field.
