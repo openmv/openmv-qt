@@ -33,28 +33,28 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network SerialPort)
 
 set(OPENMV_QT_HEADERS
-    src/omv_buffer.h
-    src/omv_camera.h
-    src/omv_constants.h
-    src/omv_crc.h
-    src/omv_debug.h
-    src/omv_exceptions.h
-    src/omv_image.h
-    src/omv_netdebug.h
-    src/omv_port.h
-    src/omv_transport.h
+    src/protocol/omv_buffer.h
+    src/protocol/omv_camera.h
+    src/protocol/omv_constants.h
+    src/protocol/omv_crc.h
+    src/protocol/omv_debug.h
+    src/protocol/omv_exceptions.h
+    src/protocol/omv_image.h
+    src/protocol/omv_netdebug.h
+    src/protocol/omv_port.h
+    src/protocol/omv_transport.h
 )
 
 set(OPENMV_QT_SOURCES
-    src/omv_buffer.cpp
-    src/omv_camera.cpp
-    src/omv_constants.cpp
-    src/omv_crc.cpp
-    src/omv_debug.cpp
-    src/omv_image.cpp
-    src/omv_netdebug.cpp
-    src/omv_port.cpp
-    src/omv_transport.cpp
+    src/protocol/omv_buffer.cpp
+    src/protocol/omv_camera.cpp
+    src/protocol/omv_constants.cpp
+    src/protocol/omv_crc.cpp
+    src/protocol/omv_debug.cpp
+    src/protocol/omv_image.cpp
+    src/protocol/omv_netdebug.cpp
+    src/protocol/omv_port.cpp
+    src/protocol/omv_transport.cpp
 )
 
 # The camera-side network debugging agent (agent/omv_network_agent.py), embedded so that
@@ -80,7 +80,7 @@ set_target_properties(openmv-qt PROPERTIES
     WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 target_include_directories(openmv-qt PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/protocol>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt>)
 
 target_link_libraries(openmv-qt PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::SerialPort)
