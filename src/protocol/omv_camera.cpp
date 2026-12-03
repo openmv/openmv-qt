@@ -48,6 +48,7 @@ OMVCamera::OMVCamera(OMVPort *serial_,
     , pendingChannelEvents(0)
     , transport(nullptr)
     , resyncPending(false)
+    , resyncDepth(0)
     , frameEvent(false)
     , scriptState(false)
     , streamingEnabled(true)
@@ -233,6 +234,13 @@ QByteArray OMVCamera::sendCmdWaitResp(uint8_t opcode,
             }
             return QByteArray(4, 0);
         }
+        // A resync negotiates capabilities with this function, so a failure there lands here
+        // again, inside the resync. Nesting retries it -- which is what recovers from a lost
+        // capabilities packet -- but a camera that answers the sync and nothing else would nest
+        // without end, until the stack ran out. Give up at the retry count.
+        if (resyncDepth >= qMax(1, maxRetry)) {
+            throw OMVPTimeoutException(QStringLiteral("Resync failed - the camera answers the sync only"));
+        }
         resync(false); // no grace timeout
         throw OMVPResyncException(QStringLiteral("Resync requested"));
     } catch (const std::exception &e) {
@@ -316,6 +324,13 @@ void OMVCamera::resync(bool grace_timeout)
     if (!serial || !serial->isOpen()) {
         throw OMVPTimeoutException(QStringLiteral("Serial not open for resync"));
     }
+
+    // How deeply resyncs are nested (see sendCmdWaitResp()); restored however this returns.
+    struct Depth {
+        int &depth;
+        explicit Depth(int &d) : depth(d) { ++depth; }
+        ~Depth() { --depth; }
+    } nesting(resyncDepth);
 
     // Perform resync sequence on timeout
     for (int attempt = 0;; ++attempt) { // the last failed attempt throws

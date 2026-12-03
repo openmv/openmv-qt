@@ -138,6 +138,7 @@ private:
     QVariantMap  sysinfo;
     OMVTransport *transport;
     bool         resyncPending;
+    int          resyncDepth;
     bool         frameEvent;
     bool         scriptState;
     bool         streamingEnabled;

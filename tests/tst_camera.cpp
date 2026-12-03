@@ -1044,6 +1044,34 @@ private slots:
         QVERIFY(!r.cam.readFrame(f)); // raw mode, but a JPEG came: dropped...
         QVERIFY(r.cam.streamingResolution() != before); // ...and the stream resized for RGB565
     }
+
+    // A camera that answers the sync and refuses everything else: the resync a failed command
+    // starts fails at its capabilities step, which starts another resync, and so on. That
+    // nesting is bounded -- the command fails -- where it used to run until the stack was gone.
+    void aCameraThatOnlyAnswersTheSync()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.nakNext = 100000;
+        r.dev.nakStatus = OMVPStatus::INVALID;
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.memoryStats());
+        QVERIFY(r.dev.opcodes.count(OMVPOpcode::PROTO_SYNC) < 20);
+
+        // Once it behaves again, so does the session.
+        r.dev.nakNext = 0;
+        QCOMPARE(r.cam.memoryStats().size(), 2);
+    }
+
+    // One lost capabilities packet during a resync is still recovered from, by the nested resync.
+    void aLostCapabilitiesPacketIsRetried()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.dropResponses = 1;                    // the command's own response...
+        r.dev.dropOpcode = OMVPOpcode::PROTO_GET_CAPS; // ...and then the resync's first GET_CAPS
+        r.dev.dropOpcodeCount = 1;
+        QCOMPARE(r.cam.memoryStats().size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCamera)
