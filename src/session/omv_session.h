@@ -149,6 +149,7 @@ signals:
 
 private:
 
+    void connectV2Results();
     void commandSucceeded(const OpenMVPluginSerialPortCommandResult &commandResult);
     void commandTimedOut();
 

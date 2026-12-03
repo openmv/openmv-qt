@@ -125,6 +125,8 @@ set(OPENMV_QT_SESSION_SOURCES
     src/session/omv_session.cpp
     src/session/omv_session_commands.cpp
     src/session/omv_session_p.h
+    src/session/omv_session_timeouts.cpp
+    src/session/omv_session_v2_replies.cpp
     src/session/v1/omv_v1_serial.cpp
     src/session/v1/omv_v1_serial_bootloader.cpp
     src/session/v1/omv_v1_session_bootloader.cpp
