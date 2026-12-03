@@ -1,0 +1,302 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * Copyright (c) 2025-2026 OpenMV, LLC.
+ */
+
+#include "fakeport.h"
+#include "omv_constants.h"
+#include "omv_crc.h"
+#include "omv_debug.h"
+#include "omv_exceptions.h"
+#include "omv_transport.h"
+
+#include <QtTest/QtTest>
+
+using namespace omv;
+
+namespace {
+
+// A packet exactly as the camera puts it on the wire.
+QByteArray pkt(uint8_t seq, uint8_t ch, uint8_t flags, uint8_t op,
+               const QByteArray &payload = QByteArray(), bool crc = true)
+{
+    QByteArray p;
+    p.append(char(0xAA)).append(char(0xD5));
+    p.append(char(seq)).append(char(ch)).append(char(flags)).append(char(op));
+    p.append(char(payload.size() & 0xFF)).append(char(payload.size() >> 8));
+    const uint16_t h = crc ? crc16(QByteArrayView(p.constData(), 8)) : 0;
+    p.append(char(h & 0xFF)).append(char(h >> 8));
+    if (!payload.isEmpty()) {
+        p.append(payload);
+        const uint32_t c = crc ? crc32(payload) : 0;
+        for (int i = 0; i < 4; ++i) {
+            p.append(char((c >> (8 * i)) & 0xFF));
+        }
+    }
+    return p;
+}
+
+QByteArray status(uint16_t s)
+{
+    return QByteArray(1, char(s & 0xFF)) + QByteArray(1, char(s >> 8));
+}
+
+} // namespace
+
+class TestTransport : public QObject
+{
+    Q_OBJECT
+
+    struct Rig
+    {
+        FakePort port;
+        QList<QPair<uint8_t, uint16_t>> events;
+        OMVTransport transport;
+
+        explicit Rig(double timeout = 0.2, double dropRate = 0.0)
+            : transport(&port, true, true, 4082, timeout,
+                        [this](uint8_t ch, uint16_t ev) { events.append(qMakePair(ch, ev)); },
+                        dropRate) {}
+    };
+
+private slots:
+    void init()
+    {
+        // Exercise the logging paths too; the lines go nowhere.
+        // OMV_TEST_LOG=1 prints the library's log; otherwise the lines go nowhere.
+        if (qEnvironmentVariableIsSet("OMV_TEST_LOG")) {
+            OMVDebug::setSink([](const QString &l) { fprintf(stderr, "%s", qPrintable(l)); });
+        } else {
+            OMVDebug::setSink([](const QString &) {});
+        }
+        OMVDebug::setEnabled(true);
+        OMVTransport::setLoggingEnabled(true);
+        OMVTransport::setFragmentLoggingEnabled(true);
+    }
+
+    void cleanup()
+    {
+        OMVTransport::setLoggingEnabled(false);
+        OMVTransport::setFragmentLoggingEnabled(false);
+        OMVDebug::setEnabled(false);
+        OMVDebug::setSink(nullptr);
+    }
+
+    void loggingFlags()
+    {
+        QVERIFY(OMVTransport::isLoggingEnabled());
+        QVERIFY(OMVTransport::isFragmentLoggingEnabled());
+    }
+
+    void encodesPackets()
+    {
+        Rig r;
+        r.transport.send_packet(OMVPOpcode::CHANNEL_READ, 3, 0, QByteArray("\x01\x02", 2));
+        QCOMPARE(r.port.sent(), pkt(0, 3, 0, OMVPOpcode::CHANNEL_READ, QByteArray("\x01\x02", 2)));
+
+        r.port.clearSent();
+        r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0, QByteArrayView(), 7);
+        QCOMPARE(r.port.sent(), pkt(7, 0, 0, OMVPOpcode::PROTO_SYNC)); // explicit sequence
+        QCOMPARE(r.transport.stats.sent, 2u);
+    }
+
+    void encodesWithoutCrc()
+    {
+        Rig r;
+        r.transport.update_caps(false, false, false, 1000);
+        r.transport.send_packet(OMVPOpcode::CHANNEL_SIZE, 2, 0, QByteArray("x"));
+        QCOMPARE(r.port.sent(), pkt(0, 2, 0, OMVPOpcode::CHANNEL_SIZE, QByteArray("x"), false));
+    }
+
+    void sendErrors()
+    {
+        Rig r;
+        QVERIFY_THROWS_EXCEPTION(OMVPException,
+            r.transport.send_packet(0x26, 3, 0, QByteArray(5000, 'x'))); // over max_payload
+
+        r.port.failWrites(true);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.send_packet(0x00, 0, 0));
+        r.port.failWrites(false);
+
+        r.port.close();
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.send_packet(0x00, 0, 0));
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.transport.recv_packet());
+    }
+
+    void shortWritesComplete()
+    {
+        Rig r;
+        r.port.shortWrites(2); // the first two writes take only 3 bytes each
+        r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0);
+        QCOMPARE(r.port.sent(), pkt(0, 0, 0, OMVPOpcode::PROTO_SYNC));
+    }
+
+    void receivesAckAndPayload()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 0, OMVPFlags::ACK, OMVPOpcode::PROTO_SYNC));
+        QCOMPARE(r.transport.recv_packet(), QVariant(true));
+
+        r.port.inject(pkt(1, 2, 0, OMVPOpcode::CHANNEL_SIZE, QByteArray("abcd")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("abcd"));
+        QCOMPARE(r.transport.stats.received, 2u);
+    }
+
+    void reassemblesFragments()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray("hello ")));
+        r.port.inject(pkt(1, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray("big ")));
+        r.port.inject(pkt(2, 3, 0, 0x26, QByteArray("world")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("hello big world"));
+    }
+
+    void nakStatuses()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 0, OMVPFlags::NAK, 0x26, status(OMVPStatus::CHECKSUM)));
+        QVERIFY_THROWS_EXCEPTION(OMVPChecksumException, r.transport.recv_packet());
+        r.port.inject(pkt(1, 0, OMVPFlags::NAK, 0x26, status(OMVPStatus::SEQUENCE)));
+        QVERIFY_THROWS_EXCEPTION(OMVPSequenceException, r.transport.recv_packet());
+        r.port.inject(pkt(2, 0, OMVPFlags::NAK, 0x26, status(OMVPStatus::TIMEOUT)));
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet());
+        r.port.inject(pkt(3, 0, OMVPFlags::NAK, 0x26, status(OMVPStatus::INVALID)));
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.transport.recv_packet());
+
+        // FAILED returns the payload (a short read); BUSY is false.
+        r.port.inject(pkt(4, 0, OMVPFlags::NAK, 0x26, status(OMVPStatus::FAILED)));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), status(OMVPStatus::FAILED));
+        r.port.inject(pkt(5, 0, OMVPFlags::NAK, 0x22, status(OMVPStatus::BUSY)));
+        QCOMPARE(r.transport.recv_packet(), QVariant(false));
+    }
+
+    void deliversEvents()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 3, OMVPFlags::EVENT, OMVPOpcode::CHANNEL_EVENT, status(0xFFFF)));
+        r.port.inject(pkt(0, 0, OMVPFlags::EVENT, OMVPOpcode::SYS_EVENT)); // no payload: 0xFFFF
+        r.port.inject(pkt(0, 0, OMVPFlags::ACK, OMVPOpcode::PROTO_SYNC));
+        QCOMPARE(r.transport.recv_packet(), QVariant(true));
+        QCOMPARE(r.events.size(), 2);
+        QCOMPARE(r.events.at(0), qMakePair(uint8_t(3), uint16_t(0xFFFF)));
+        QCOMPARE(r.events.at(1).second, uint16_t(0xFFFF));
+    }
+
+    void pollingForEvents()
+    {
+        Rig r;
+        QVERIFY(!r.transport.recv_packet(true).isValid()); // nothing pending: None
+        r.port.inject(pkt(0, 1, OMVPFlags::EVENT, OMVPOpcode::CHANNEL_EVENT, status(1)));
+        QVERIFY(!r.transport.recv_packet(true).isValid());
+        QCOMPARE(r.events.size(), 1);
+    }
+
+    void rejectsCorruptHeaders()
+    {
+        Rig r;
+        QByteArray bad = pkt(0, 2, 0, 0x25, QByteArray("abcd"));
+        bad[3] = char(9); // the header CRC no longer matches
+        r.port.inject(bad);
+        r.port.inject(pkt(1, 2, 0, 0x25, QByteArray("good")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("good"));
+        QVERIFY(r.transport.stats.checksum >= 1);
+    }
+
+    void rejectsCorruptPayloads()
+    {
+        Rig r;
+        QByteArray bad = pkt(0, 2, 0, 0x25, QByteArray("abcd"));
+        bad[10] = 'X';
+        r.port.inject(bad);
+        r.port.inject(pkt(1, 2, 0, 0x25, QByteArray("good")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("good"));
+        QCOMPARE(r.transport.stats.checksum, 1u);
+    }
+
+    void rejectsOversizedPackets()
+    {
+        Rig r;
+        r.transport.update_caps(true, true, false, 64);
+        r.port.inject(pkt(0, 2, 0, 0x25, QByteArray(100, 'x')));
+        r.port.inject(pkt(1, 2, 0, 0x25, QByteArray("ok")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("ok"));
+    }
+
+    // A late answer to an earlier command is not the answer to this one.
+    void skipsStaleResponses()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 2, 0, OMVPOpcode::CHANNEL_SIZE, QByteArray("old!")));
+        r.port.inject(pkt(1, 0, 0, OMVPOpcode::CHANNEL_POLL, QByteArray("new!")));
+        QCOMPARE(r.transport.recv_packet(false, false, -1, OMVPOpcode::CHANNEL_POLL, 0).toByteArray(),
+                 QByteArray("new!"));
+    }
+
+    // A packet lost on the wire shows up as a sequence gap; the next packet is still taken.
+    void acceptsSequenceGaps()
+    {
+        Rig r;
+        r.port.inject(pkt(5, 2, 0, 0x25, QByteArray("late")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("late"));
+        QCOMPARE(r.transport.stats.sequence, 1u);
+    }
+
+    void ignoresRetransmissionsAndAcksRequests()
+    {
+        Rig r;
+        r.port.inject(pkt(9, 2, OMVPFlags::RTX | OMVPFlags::ACK_REQ, 0x25, QByteArray("dupe")));
+        r.port.inject(pkt(0, 2, OMVPFlags::ACK_REQ, 0x25, QByteArray("real")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("real"));
+        // Both packets that asked for an ACK got one.
+        QCOMPARE(r.port.sent().count(QByteArray("\xAA\xD5", 2)), 2);
+    }
+
+    void timesOut()
+    {
+        Rig r(0.05);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet());
+        // The short timeout is the port's stall timeout.
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet(false, true));
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet(false, false, 20));
+    }
+
+    // On Windows a serial read can stall until something is written, so an unreliable (serial)
+    // port gets a keep-alive byte while the host waits. A reliable (TCP) one never does.
+    void keepAlivesOnlyOnUnreliablePorts()
+    {
+        Rig serialLike(0.05);
+        serialLike.port.setReliable(false);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, serialLike.transport.recv_packet());
+#ifdef Q_OS_WIN
+        QVERIFY(serialLike.port.sent().contains('\0'));
+        serialLike.port.failWrites(true);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, serialLike.transport.recv_packet());
+#endif
+
+        Rig tcp(0.05);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, tcp.transport.recv_packet());
+        QVERIFY(tcp.port.sent().isEmpty());
+    }
+
+    void simulatedDropsLoseEverything()
+    {
+        Rig r(0.05, 1.0);
+        r.port.inject(pkt(0, 2, OMVPFlags::ACK_REQ, 0x25, QByteArray("gone")));
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet());
+        QCOMPARE(r.port.sent().size(), 0); // its ACK was "dropped" too
+    }
+
+    void resetSequence()
+    {
+        Rig r;
+        r.port.inject(pkt(0, 2, 0, 0x25, QByteArray("a")));
+        r.transport.recv_packet();
+        r.transport.reset_sequence();
+        r.port.clearSent();
+        r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0);
+        QCOMPARE(uint8_t(r.port.sent().at(2)), uint8_t(0));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestTransport)
+#include "tst_transport.moc"
