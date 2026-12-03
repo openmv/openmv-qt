@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2025-2026 OpenMV, LLC.
+
+cmake_minimum_required(VERSION 3.21)
+
+project(OpenMVQt
+    VERSION 1.0.0
+    DESCRIPTION "Qt library for talking to OpenMV Cams over USB, serial and the network"
+    HOMEPAGE_URL "https://github.com/openmv/openmv-qt"
+    LANGUAGES CXX)
+
+# Built standalone, the tests and examples come along; added to another project with
+# add_subdirectory(), only the library does.
+if(PROJECT_IS_TOP_LEVEL)
+    set(OPENMV_QT_STANDALONE ON)
+else()
+    set(OPENMV_QT_STANDALONE OFF)
+endif()
+
+option(OPENMV_QT_BUILD_TESTS "Build the unit tests" ${OPENMV_QT_STANDALONE})
+option(OPENMV_QT_BUILD_EXAMPLES "Build the examples" ${OPENMV_QT_STANDALONE})
+option(OPENMV_QT_COVERAGE "Instrument the library and tests for coverage (GCC/Clang)" OFF)
+option(OPENMV_QT_INSTALL "Generate install and package-config rules" ${OPENMV_QT_STANDALONE})
+option(BUILD_SHARED_LIBS "Build a shared library" OFF)
+
+include(GNUInstallDirs)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network SerialPort)
+
+set(OPENMV_QT_HEADERS
+    src/omv_buffer.h
+    src/omv_camera.h
+    src/omv_constants.h
+    src/omv_crc.h
+    src/omv_debug.h
+    src/omv_exceptions.h
+    src/omv_image.h
+    src/omv_port.h
+    src/omv_transport.h
+)
+
+set(OPENMV_QT_SOURCES
+    src/omv_buffer.cpp
+    src/omv_camera.cpp
+    src/omv_constants.cpp
+    src/omv_crc.cpp
+    src/omv_debug.cpp
+    src/omv_image.cpp
+    src/omv_port.cpp
+    src/omv_transport.cpp
+)
+
+add_library(openmv-qt ${OPENMV_QT_SOURCES} ${OPENMV_QT_HEADERS})
+add_library(OpenMVQt::openmv-qt ALIAS openmv-qt)
+
+set_target_properties(openmv-qt PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    # A static build may be linked into a shared library or plugin (as in the OpenMV IDE).
+    POSITION_INDEPENDENT_CODE ON
+    # The library is small and has no export macros yet, so a shared build exports everything.
+    WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
+target_include_directories(openmv-qt PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt>)
+
+target_link_libraries(openmv-qt PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::SerialPort)
+
+if(MSVC)
+    target_compile_options(openmv-qt PRIVATE /W4)
+else()
+    target_compile_options(openmv-qt PRIVATE -Wall -Wextra)
+endif()
+
+if(OPENMV_QT_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(openmv-qt PUBLIC --coverage -O0 -g)
+        target_link_options(openmv-qt PUBLIC --coverage)
+    else()
+        message(WARNING "OPENMV_QT_COVERAGE needs GCC or Clang; ignoring it")
+    endif()
+endif()
+
+if(OPENMV_QT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+if(OPENMV_QT_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
+
+if(OPENMV_QT_INSTALL)
+    include(CMakePackageConfigHelpers)
+
+    install(TARGETS openmv-qt EXPORT OpenMVQtTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES ${OPENMV_QT_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt)
+    install(EXPORT OpenMVQtTargets
+        NAMESPACE OpenMVQt::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenMVQt)
+
+    configure_package_config_file(cmake/OpenMVQtConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/OpenMVQtConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenMVQt)
+    write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/OpenMVQtConfigVersion.cmake
+        COMPATIBILITY SameMajorVersion)
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/OpenMVQtConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/OpenMVQtConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenMVQt)
+endif()
