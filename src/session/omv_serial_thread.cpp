@@ -117,6 +117,80 @@ void OMVSerialThreadWorker::enableV2Protocol(bool enable) {
     emit enableV2ProtocolResponse();
 }
 
+// Make the OMVCamera that runs the v2 protocol on the open port, with the settings document's
+// overrides applied. ACKs are only for links that need them: not a known OpenMV Cam on USB, and
+// not a reliable transport.
+void OMVSerialThreadWorker::createCamera()
+{
+    QJsonObject obj = m_firmwareSettings.object().value(QStringLiteral("protocol")).toObject().
+                                                  value(QStringLiteral("v2")).toObject();
+
+    bool crc = true;
+    int override_crc = obj.value(QStringLiteral("overrideCRC")).toInt(-1);
+    if (override_crc >= 0) crc = bool(override_crc);
+
+    bool seq = true;
+    int override_seq = obj.value(QStringLiteral("overrideSEQ")).toInt(-1);
+    if (override_seq >= 0) seq = bool(override_seq);
+
+    bool ack = false;
+    int override_ack = obj.value(QStringLiteral("overrideACK")).toInt(-1);
+    if (override_ack >= 0) ack = bool(override_ack);
+
+    bool events = true;
+    int override_events = obj.value(QStringLiteral("overrideEvents")).toInt(-1);
+    if (override_events >= 0) events = bool(override_events);
+
+    // Per-port command timeout: serial links respond within their read timeout; a weak WiFi
+    // link routinely delays responses past a fixed 2s under hiccups.
+    double timeout = m_port ? (m_port->readTimeoutMs() / 1000.0) : 2.0;
+    double override_timeout = obj.value(QStringLiteral("overrideTimeout")).toDouble(-1.0);
+    if (override_timeout >= 0.0) timeout = override_timeout;
+
+    int max_retry = 3;
+    int override_max_retry = obj.value(QStringLiteral("overrideMaxRetry")).toInt(-1);
+    if (override_max_retry >= 0) max_retry = override_max_retry;
+
+    int max_payload = 4096;
+    int override_max_payload = obj.value(QStringLiteral("overrideMaxPayload")).toInt(-1);
+    if (override_max_payload >= 0) max_payload = override_max_payload;
+
+    // Cap to what this transport carries in one packet (see OMVPort::maxPayload()). The device
+    // further caps to its own payload budget during caps negotiation.
+    max_payload = qMin(max_payload, m_port->maxPayload());
+
+    double drop_rate = 0.0;
+    double override_drop_rate = obj.value(QStringLiteral("overrideDropRate")).toDouble(-1.0);
+    if (override_drop_rate >= 0.0) drop_rate = override_drop_rate;
+
+    if (m_port->hasVIDPID()) {
+        QPair<int, int> vidpid = m_port->getVIDPID();
+
+        for (const QJsonValue &v : m_firmwareSettings.object().value(QStringLiteral("boards")).toArray()) {
+            QJsonObject o = v.toObject();
+            QStringList bVidPid = o.value(QStringLiteral("boardVidPid")).toString().split(QStringLiteral(":"));
+            int vid = bVidPid.at(0).toInt(nullptr, 16);
+            int pid = bVidPid.at(1).toInt(nullptr, 16);
+            int bPidMask = o.value(QStringLiteral("boardPidMask")).toString().toInt(nullptr, 16);
+
+            if ((vid == vidpid.first) && ((pid & bPidMask) == (vidpid.second & bPidMask))) {
+                // We are connected over USB to a valid camera so we do not need ACKs.
+                m_camera = new OMVCamera(m_port, crc, seq, ack, events,
+                                         timeout, max_retry, max_payload, drop_rate);
+                break;
+            }
+        }
+    }
+
+    if (!m_camera) {
+        bool reliable = m_port->reliableTransport();
+        bool fullDuplex = m_port->fullDuplexTransport();
+        // Only enable ACKs on unreliable transports.
+        m_camera = new OMVCamera(m_port, crc, seq, ack || !reliable, events && fullDuplex,
+                                 timeout, max_retry, max_payload, drop_rate);
+    }
+}
+
 void OMVSerialThreadWorker::open(const QString &portName) {
     if (m_camera) {
         delete m_camera;
@@ -162,73 +236,7 @@ void OMVSerialThreadWorker::open(const QString &portName) {
     }
 
     if (m_port) {
-        QJsonObject obj = m_firmwareSettings.object().value(QStringLiteral("protocol")).toObject().
-                                                      value(QStringLiteral("v2")).toObject();
-
-        bool crc = true;
-        int override_crc = obj.value(QStringLiteral("overrideCRC")).toInt(-1);
-        if (override_crc >= 0) crc = bool(override_crc);
-
-        bool seq = true;
-        int override_seq = obj.value(QStringLiteral("overrideSEQ")).toInt(-1);
-        if (override_seq >= 0) seq = bool(override_seq);
-
-        bool ack = false;
-        int override_ack = obj.value(QStringLiteral("overrideACK")).toInt(-1);
-        if (override_ack >= 0) ack = bool(override_ack);
-
-        bool events = true;
-        int override_events = obj.value(QStringLiteral("overrideEvents")).toInt(-1);
-        if (override_events >= 0) events = bool(override_events);
-
-        // Per-port command timeout: serial links respond within their read timeout; a weak WiFi
-        // link routinely delays responses past a fixed 2s under hiccups.
-        double timeout = m_port ? (m_port->readTimeoutMs() / 1000.0) : 2.0;
-        double override_timeout = obj.value(QStringLiteral("overrideTimeout")).toDouble(-1.0);
-        if (override_timeout >= 0.0) timeout = override_timeout;
-
-        int max_retry = 3;
-        int override_max_retry = obj.value(QStringLiteral("overrideMaxRetry")).toInt(-1);
-        if (override_max_retry >= 0) max_retry = override_max_retry;
-
-        int max_payload = 4096;
-        int override_max_payload = obj.value(QStringLiteral("overrideMaxPayload")).toInt(-1);
-        if (override_max_payload >= 0) max_payload = override_max_payload;
-
-        // Cap to what this transport carries in one packet (see OMVPort::maxPayload()). The device
-        // further caps to its own payload budget during caps negotiation.
-        max_payload = qMin(max_payload, m_port->maxPayload());
-
-        double drop_rate = 0.0;
-        double override_drop_rate = obj.value(QStringLiteral("overrideDropRate")).toDouble(-1.0);
-        if (override_drop_rate >= 0.0) drop_rate = override_drop_rate;
-
-        if (m_port->hasVIDPID()) {
-            QPair<int, int> vidpid = m_port->getVIDPID();
-
-            for (const QJsonValue &v : m_firmwareSettings.object().value(QStringLiteral("boards")).toArray()) {
-                QJsonObject o = v.toObject();
-                QStringList bVidPid = o.value(QStringLiteral("boardVidPid")).toString().split(QStringLiteral(":"));
-                int vid = bVidPid.at(0).toInt(nullptr, 16);
-                int pid = bVidPid.at(1).toInt(nullptr, 16);
-                int bPidMask = o.value(QStringLiteral("boardPidMask")).toString().toInt(nullptr, 16);
-
-                if ((vid == vidpid.first) && ((pid & bPidMask) == (vidpid.second & bPidMask))) {
-                    // We are connected over USB to a valid camera so we do not need ACKs.
-                    m_camera = new OMVCamera(m_port, crc, seq, ack, events,
-                                             timeout, max_retry, max_payload, drop_rate);
-                    break;
-                }
-            }
-        }
-
-        if (!m_camera) {
-            bool reliable = m_port->reliableTransport();
-            bool fullDuplex = m_port->fullDuplexTransport();
-            // Only enable ACKs on unreliable transports.
-            m_camera = new OMVCamera(m_port, crc, seq, ack || !reliable, events && fullDuplex,
-                                     timeout, max_retry, max_payload, drop_rate);
-        }
+        createCamera();
 
         emit openResult(QString());
     }

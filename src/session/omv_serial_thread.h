@@ -207,6 +207,15 @@ private:
 
     void write(const QByteArray &data, int startWait, int stopWait, int timeout);
 
+    // A step of open().
+    void createCamera();
+
+    // The steps of bootloaderStart().
+    void resetCameraIntoBootloader(const QJsonObject &obj);
+    QStringList bootloaderPortNames();
+    void openBootloaderPort(const QString &portName);
+    bool startBootloader(int bootloader_write_timeout, int bootloader_read_timeout, int bootloader_read_stall_timeout);
+
     // The steps of command().
     void learnMTU();
     void drainBeforeCommand(const OMVV1Command &command, const QJsonObject &obj);
