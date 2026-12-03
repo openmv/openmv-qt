@@ -5,11 +5,14 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
 # The simulated camera, shared by the tests.
-add_library(openmv-qt-fakes STATIC fakedevice.cpp fakedevice.h fakeport.h)
-target_link_libraries(openmv-qt-fakes PUBLIC openmv-qt)
+add_library(openmv-qt-fakes STATIC
+    fakedevice.cpp fakedevice.h fakeport.h
+    fakev1device.cpp fakev1device.h
+    fakeserver.h)
+target_link_libraries(openmv-qt-fakes PUBLIC openmv-qt Qt6::Network)
 target_include_directories(openmv-qt-fakes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-foreach(test crc buffer misc image transport camera ports netdebug)
+foreach(test crc buffer misc image transport camera ports netdebug session)
     add_executable(tst_${test} tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE openmv-qt-fakes Qt6::Test)
     # Each suite runs twice: with the library's logging on, and off (see testlog.h).
@@ -32,3 +35,6 @@ if(Python3_Interpreter_FOUND)
         "import sys; compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')"
         ${PROJECT_SOURCE_DIR}/agent/omv_network_agent.py)
 endif()
+
+# The session layer's tests run it against the fake cameras over TCP.
+target_link_libraries(tst_session PRIVATE openmv-qt-session)
