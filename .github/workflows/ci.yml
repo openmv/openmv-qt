@@ -99,8 +99,10 @@ jobs:
       - name: Coverage report (gate at 95% of lines, functions and branches)
         run: |
           # On a miss, print the per-file report: it names the uncovered lines.
-          # src/session (moved from the OpenMV IDE as it was) has no tests yet, so it isn't measured.
-          gcovr --root . --filter src/protocol/ build \
+          # src/session (moved from the OpenMV IDE as it was) has no tests yet, so it isn't measured --
+          # nor are its object files read: they hold their own, never-run copies of the protocol
+          # headers' templates.
+          gcovr --root . --filter src/protocol/ --exclude-directories '.*openmv-qt-session\.dir' build \
             --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines \
             --exclude-branches-by-pattern '.*\b(new|delete|catch|dynamic_cast)\b.*' \
             --xml coverage.xml --txt coverage.txt --print-summary \
