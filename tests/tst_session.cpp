@@ -671,6 +671,22 @@ private slots:
         QVERIFY(r.io->getTimeout());
     }
 
+    // Every v1 command is followed by a short wait (1 ms; 2 on macOS), so as not to overload the
+    // camera -- with no setting at all.
+    void v1PerCommandWaitByDefault()
+    {
+        V1 r{QJsonDocument()};
+        QVERIFY(r.connect());
+        QElapsedTimer t;
+        t.start();
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        for (int i = 0; i < 50; ++i) {
+            r.io->getScriptRunning();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(running.size(), 50, 10000);
+        QVERIFY(t.elapsed() >= 50); // fifty commands, at least 1 ms after each
+    }
+
     // The settings can make every command wait a moment after it, for cameras that need it.
     void v1PerCommandWait()
     {
