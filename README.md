@@ -1,5 +1,5 @@
 [![CI](https://github.com/openmv/openmv-qt/actions/workflows/ci.yml/badge.svg)](https://github.com/openmv/openmv-qt/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/openmv/openmv-qt/graph/badge.svg)](https://codecov.io/gh/openmv/openmv-qt)
+[![codecov](https://codecov.io/gh/openmv/openmv-qt/graph/badge.svg?token=IWJ70B916L)](https://codecov.io/gh/openmv/openmv-qt)
 [![GitHub license](https://img.shields.io/github/license/openmv/openmv-qt?label=license%20%E2%9A%96)](https://github.com/openmv/openmv-qt/blob/main/LICENSE)
 ![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/openmv/openmv-qt?sort=semver)
 [![GitHub forks](https://img.shields.io/github/forks/openmv/openmv-qt?color=green)](https://github.com/openmv/openmv-qt/network)
