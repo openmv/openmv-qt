@@ -236,7 +236,7 @@ void FakeV1Device::write(uint8_t opcode, const QByteArray &payload)
         break;
 
     case ATTR_READ_2:
-        m_readReply.append(char(attributes.value(uint8_t(payload.at(0)), 0)));
+        put32(m_readReply, attributes.value(uint8_t(payload.at(0)), 0)); // this form answers with 4 bytes
         break;
 
     case ATTR_WRITE:

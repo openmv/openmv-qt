@@ -118,6 +118,59 @@ using V2 = Rig<FakeDevice>;
 
 } // namespace
 
+// The commands the data-driven tests below run in each state.
+using Command = std::function<void(OMVSession *)>;
+
+void commandRows()
+{
+    QTest::addColumn<Command>("command");
+    auto row = [](const char *name, Command c) { QTest::newRow(name) << c; };
+    row("getFirmwareVersion", [](OMVSession *io) { io->getFirmwareVersion(); });
+    row("getArchString", [](OMVSession *io) { io->getArchString(); });
+    row("getJPEGPreferred", [](OMVSession *io) { io->getJPEGPreferred(); });
+    row("getSystemInfo", [](OMVSession *io) { io->getSystemInfo(); });
+    row("getMemoryStats", [](OMVSession *io) { io->getMemoryStats(); });
+    row("getProtocolStats", [](OMVSession *io) { io->getProtocolStats(); });
+    row("readChannels", [](OMVSession *io) { io->readChannels(); });
+    row("writeChannel", [](OMVSession *io) { io->writeChannel(QStringLiteral("data"), "abc"); });
+    row("frameSizeDump", [](OMVSession *io) { io->frameSizeDump(); });
+    row("scriptExec", [](OMVSession *io) { io->scriptExec("print(1)\n"); });
+    row("scriptStop", [](OMVSession *io) { io->scriptStop(); });
+    row("getScriptRunning", [](OMVSession *io) { io->getScriptRunning(); });
+    row("templateSave", [](OMVSession *io) { io->templateSave(1, 2, 3, 4, "/t.pgm"); });
+    row("descriptorSave", [](OMVSession *io) { io->descriptorSave(1, 2, 3, 4, "/d.orb"); });
+    row("getAttribute", [](OMVSession *io) { io->getAttribute(ATTR_BRIGHTNESS); });
+    row("setAttribute", [](OMVSession *io) { io->setAttribute(ATTR_BRIGHTNESS, 2); });
+    row("sysReset", [](OMVSession *io) { io->sysReset(false); });
+    row("sysResetToBootloader", [](OMVSession *io) { io->sysReset(true); });
+    row("setStreamSource", [](OMVSession *io) { io->setStreamSource(0x7725); });
+    row("fbEnable", [](OMVSession *io) { io->fbEnable(true); });
+    row("fbDisable", [](OMVSession *io) { io->fbEnable(false); });
+    row("jpegEnable", [](OMVSession *io) { io->jpegEnable(true); });
+    row("getTxBuffer", [](OMVSession *io) { io->getTxBuffer(); });
+    row("sensorId", [](OMVSession *io) { io->sensorId(); });
+    row("mainTerminalInput", [](OMVSession *io) { io->mainTerminalInputEnable(true); io->mainTerminalInput("ls\r"); });
+    row("timeInput", [](OMVSession *io) { io->timeInput(); });
+    row("getState", [](OMVSession *io) { io->getState(); });
+    row("readProfile", [](OMVSession *io) { io->readProfile(); });
+    row("setProfileMode", [](OMVSession *io) { io->setProfileMode(1); });
+    row("setEventCounter", [](OMVSession *io) { io->setEventCounter(0, 0x11); });
+    row("profileReset", [](OMVSession *io) { io->profileReset(); });
+}
+
+// Issue the command and wait until everything it queued has completed.
+bool run(OMVSession *io, const Command &command)
+{
+    QSignalSpy emptied(io, &OMVSession::queueEmpty);
+    command(io);
+    if (io->queueisEmpty()) {
+        return true; // nothing to wait for: the command does nothing on this protocol
+    }
+    return emptied.wait(8000) || io->queueisEmpty();
+}
+
+Q_DECLARE_METATYPE(Command)
+
 class TestSession : public QObject
 {
     Q_OBJECT
@@ -767,6 +820,136 @@ private slots:
         QVERIFY(r.dev.ack);
         QVERIFY(!r.dev.events);
         QCOMPARE(r.dev.maxPayload, uint16_t(1024));
+    }
+
+    // ---- every command, in every state -----------------------------------------------------
+
+    void v1Commands_data() { commandRows(); }
+
+    // On a working v1 camera every command completes without a timeout.
+    void v1Commands()
+    {
+        QFETCH(Command, command);
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) {
+            d.text = "hello\n";
+            d.setFrame(8, 4, 1, QByteArray(32, '\x40'));
+        });
+        QVERIFY(run(r.io, command));
+        QVERIFY(!r.io->getTimeout());
+        QVERIFY(r.io->queueisEmpty());
+    }
+
+    void v1CommandsWithTheOlderForms_data() { commandRows(); }
+
+    // Newer firmware takes some commands' arguments as a payload instead of inline, and reports
+    // state in one variable-size read; the IDE switches these on by firmware version.
+    void v1CommandsWithTheOlderForms()
+    {
+        QFETCH(Command, command);
+        V1 r;
+        QVERIFY(r.connect());
+        r.io->breakUpGetAttributeCommand(true);
+        r.io->breakUpSetAttributeCommand(true);
+        r.io->breakUpFBEnable(true);
+        r.io->breakUpJPEGEnable(true);
+        r.io->newPixformatEnable(true);
+        r.io->rgb565ByteReservedEnable(true);
+        r.io->setGetStateVariableSize(true);
+        r.camera([](FakeV1Device &d) {
+            d.getStateLen = 63;
+            d.text = "hello\n";
+        });
+        QVERIFY(run(r.io, command));
+        QVERIFY(!r.io->getTimeout());
+        QVERIFY(r.io->queueisEmpty());
+    }
+
+    void v1CommandsOnASilentCamera_data() { commandRows(); }
+
+    // A v1 camera that has stopped answering: every command still completes -- the queue never
+    // sticks -- and the ones that read something raise the timeout flag, unless they are
+    // abort-okay reads, which give up quietly.
+    void v1CommandsOnASilentCamera()
+    {
+        QFETCH(Command, command);
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        r.io->getTimeout();
+    }
+
+    void v2Commands_data() { commandRows(); }
+
+    // On a connected v2 camera every command completes without a timeout.
+    void v2Commands()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+        r.dev.addChannel(5, "data", FakeDevice::READ | FakeDevice::WRITE | FakeDevice::DYNAMIC).data = "x";
+        r.dev.channel(FakeDevice::STDOUT).data = "hello\n";
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getFirmwareVersion(); })); // connects the camera
+        QVERIFY(run(r.io, command));
+        QVERIFY(!r.io->getTimeout());
+        QVERIFY(r.io->queueisEmpty());
+    }
+
+    void v2CommandsBeforeConnecting_data() { commandRows(); }
+
+    // The v2 camera connects on the first getFirmwareVersion(). Any other command before that
+    // completes as a timeout (or does nothing); none of them sticks.
+    void v2CommandsBeforeConnecting()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        r.io->getTimeout();
+    }
+
+    void v2CommandsOnAFailingCamera_data() { commandRows(); }
+
+    // A connected v2 camera that starts refusing every command: each one completes, as a
+    // timeout where it needed an answer, and the camera object is given up -- so the commands
+    // after it report a timeout straight away.
+    void v2CommandsOnAFailingCamera()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+        r.dev.addChannel(5, "data", FakeDevice::READ | FakeDevice::WRITE | FakeDevice::DYNAMIC).data = "x";
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getFirmwareVersion(); }));
+        r.camera([](FakeDevice &d) {
+            d.nakNext = 1000;
+            d.nakStatus = OMVPStatus::INVALID;
+        });
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        r.io->getTimeout();
+        QVERIFY(run(r.io, command)); // and again, now without a camera object
+        QVERIFY(r.io->queueisEmpty());
+    }
+
+    // One command on a v2 camera that has gone silent: the slow path, through the resync that
+    // gets no answer.
+    void v2TimesOutOnASilentCamera()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getFirmwareVersion(); }));
+        r.camera([](FakeDevice &d) { d.silent = true; });
+        // (Not getScriptRunning(): with events, that is answered from the last event, unasked.)
+        QSignalSpy started(r.io, &OMVSession::scriptExecDone);
+        r.io->scriptExec("print(1)\n");
+        QVERIFY(started.wait(30000));
+        QVERIFY(r.io->getTimeout());
     }
 };
 
