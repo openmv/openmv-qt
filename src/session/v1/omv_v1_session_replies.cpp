@@ -58,6 +58,12 @@ void OMVSession::doUsbdbgFrameDumpCpl(QByteArray &data)
         m_pixelBuffer.clear();
         emit frameBufferEmpty(null);
     }
+    else if((m_completionQueue.size() > 1) && (m_completionQueue.at(1) == USBDBG_FRAME_DUMP_CPL))
+    {
+        // A frame larger than the MTU is read in pieces, queued one behind the other
+        // (doFrameSizeCpl()): more of this frame is on its way, so keep what has arrived. With the
+        // default MTU a frame is one read and this never applies.
+    }
     // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
     //
     // else
@@ -71,12 +77,6 @@ void OMVSession::doUsbdbgFrameDumpCpl(QByteArray &data)
     // }
     //
     // DISABLED - NOT REQUIRED - FIXING ZLP OVERLAP WAS WHY THINGS STALL - REMOVE AFTER TRIAL PERIOD
-    else if((m_completionQueue.size() > 1) && (m_completionQueue.at(1) == USBDBG_FRAME_DUMP_CPL))
-    {
-        // A frame larger than the MTU is read in pieces, queued one behind the other
-        // (doFrameSizeCpl()): more of this frame is on its way, so keep what has arrived. With the
-        // default MTU a frame is one read and this never applies.
-    }
     else
     {
         m_frameSizeW = int();
