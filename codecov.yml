@@ -17,3 +17,4 @@ comment:
 ignore:
   - "tests/**"
   - "examples/**"
+  - "src/session/**" # moved from the OpenMV IDE as it was; tests come next

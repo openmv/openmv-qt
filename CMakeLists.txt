@@ -100,6 +100,37 @@ if(OPENMV_QT_COVERAGE)
     endif()
 endif()
 
+# The session layer: the OpenMV IDE's serial thread and I/O objects, which run a camera -- over
+# the protocol library above, or over the old (v1) protocol -- behind an asynchronous API. Moved
+# here from the IDE as it was; see src/session.
+set(OPENMV_QT_SESSION_HEADERS
+    src/session/myqserialportinfo.h
+    src/session/openmvpluginio.h
+    src/session/openmvpluginserialport.h
+)
+
+set(OPENMV_QT_SESSION_SOURCES
+    src/session/myqserialportinfo.cpp
+    src/session/openmvpluginio.cpp
+    src/session/openmvpluginserialport.cpp
+)
+
+add_library(openmv-qt-session ${OPENMV_QT_SESSION_SOURCES} ${OPENMV_QT_SESSION_HEADERS})
+add_library(OpenMVQt::session ALIAS openmv-qt-session)
+
+set_target_properties(openmv-qt-session PROPERTIES
+    EXPORT_NAME session
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    POSITION_INDEPENDENT_CODE ON
+    WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
+target_include_directories(openmv-qt-session PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/session>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt>)
+
+target_link_libraries(openmv-qt-session PUBLIC openmv-qt)
+
 if(OPENMV_QT_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
@@ -112,11 +143,12 @@ endif()
 if(OPENMV_QT_INSTALL)
     include(CMakePackageConfigHelpers)
 
-    install(TARGETS openmv-qt EXPORT OpenMVQtTargets
+    install(TARGETS openmv-qt openmv-qt-session EXPORT OpenMVQtTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(FILES ${OPENMV_QT_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt)
+    install(FILES ${OPENMV_QT_HEADERS} ${OPENMV_QT_SESSION_HEADERS}
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt)
     install(FILES ${OPENMV_QT_AGENT} DESTINATION ${CMAKE_INSTALL_DATADIR}/openmv-qt)
     install(EXPORT OpenMVQtTargets
         NAMESPACE OpenMVQt::
