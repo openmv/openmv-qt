@@ -681,6 +681,93 @@ private slots:
         QCOMPARE(version.at(1), QVariantList({0, 0, 0}));
         QVERIFY(r.io->getTimeout());
     }
+
+    // ---- the v1 serial bootloader ----------------------------------------------------------
+
+    // Starting the bootloader resets the camera into it (over whichever protocol it speaks),
+    // drops the port, and then looks for the bootloader's serial port until it answers or the
+    // search is stopped. There is no bootloader here, so: reset, search, stop.
+    void bootloaderStartResetsTheCameraAndSearches_data()
+    {
+        QTest::addColumn<bool>("v2");
+        QTest::newRow("v1") << false;
+        QTest::newRow("v2") << true;
+    }
+
+    void bootloaderStartResetsTheCameraAndSearches()
+    {
+        QFETCH(bool, v2);
+        V1 v1Rig;
+        V2 v2Rig;
+        OMVSerialThread *thread = v2 ? v2Rig.thread : v1Rig.thread;
+        QVERIFY(v2 ? v2Rig.connect() : v1Rig.connect());
+
+        QSignalSpy started(thread, &OMVSerialThread::bootloaderStartResponse);
+        emit thread->bootloaderStart(QString());
+        if (v2) {
+            QTRY_VERIFY_WITH_TIMEOUT(v2Rig.dev.bootRequested, 5000);
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(v1Rig.dev.resetRequested, 5000);
+            QVERIFY(!v1Rig.dev.resetToBootloader); // a plain reset: the bootloader runs first on boot
+        }
+        QTest::qWait(100);
+        QCOMPARE(started.size(), 0); // still searching
+
+        QSignalSpy stopped(thread, &OMVSerialThread::bootloaderStopResponse);
+        emit thread->bootloaderStop();
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), false);
+        QCOMPARE(stopped.size(), 1);
+
+        QSignalSpy reset(thread, &OMVSerialThread::bootloaderResetResponse);
+        emit thread->bootloaderReset();
+        QVERIFY(reset.wait(3000));
+    }
+
+    // With no port open there is nothing to reset: straight to the search.
+    void bootloaderStartWithoutAPort()
+    {
+        V1 r;
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QStringLiteral("COM99"));
+        QTest::qWait(50);
+        emit r.thread->bootloaderStop();
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), false);
+        QVERIFY(r.dev.opcodes.isEmpty());
+    }
+
+    // ---- settings ------------------------------------------------------------------------------
+
+    // Every v2 setting can be overridden from the settings document.
+    void v2SettingsOverrides()
+    {
+        QJsonObject v2;
+        v2[QStringLiteral("overrideCRC")] = 0;
+        v2[QStringLiteral("overrideSEQ")] = 0;
+        v2[QStringLiteral("overrideACK")] = 1;
+        v2[QStringLiteral("overrideEvents")] = 0;
+        v2[QStringLiteral("overrideTimeout")] = 0.5;
+        v2[QStringLiteral("overrideMaxRetry")] = 2;
+        v2[QStringLiteral("overrideMaxPayload")] = 1024;
+        v2[QStringLiteral("overrideDropRate")] = 0.0;
+        QJsonObject protocol;
+        protocol[QStringLiteral("v2")] = v2;
+        QJsonObject root;
+        root[QStringLiteral("protocol")] = protocol;
+
+        V2 r{QJsonDocument(root)};
+        QVERIFY(r.connect());
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+        QCOMPARE(version.at(0), QVariantList({6, 0, 0}));
+        QVERIFY(!r.dev.crc);
+        QVERIFY(!r.dev.seq);
+        QVERIFY(r.dev.ack);
+        QVERIFY(!r.dev.events);
+        QCOMPARE(r.dev.maxPayload, uint16_t(1024));
+    }
 };
 
 QTEST_MAIN(TestSession)
