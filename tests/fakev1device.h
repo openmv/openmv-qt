@@ -47,6 +47,7 @@ public:
     QByteArray terminalInput;            // TX_INPUT payloads
     QList<QPair<uint8_t, QByteArray>> writes; // every write command and its payload, in order
     QList<uint8_t> opcodes;              // every command, in order
+    uint32_t lastReadLength = 0;         // how many bytes the last read asked for
 
     // The frame waiting to be read: its size as the camera reports it, and its bytes.
     void setFrame(uint32_t w, uint32_t h, uint32_t bppOrSize, const QByteArray &bytes);
@@ -62,6 +63,12 @@ public:
     int getStateLen = 64;
     bool profilerEnabled = false;
     bool hasPmu = false;
+
+    // The profiler's records, as PROFILE_SIZE describes them and PROFILE_DUMP returns them.
+    uint32_t profileRecordCount = 0;
+    uint32_t profileRecordSize = 0;
+    uint32_t profileEventCount = 0;
+    QByteArray profileRecords;
 
 private:
     QByteArray read(uint8_t opcode, uint32_t length);

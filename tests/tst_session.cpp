@@ -1171,6 +1171,438 @@ private slots:
         QCOMPARE(r.io->getTimeout(), queued);
         QCOMPARE(r.dev.opcodes.size(), sent); // nothing reached the camera
     }
+
+    // ---- print output ----------------------------------------------------------------------
+
+    // Print output is text, with a few things woven in: UTF-8 passes through whole; a JPEG can
+    // ride along as bytes with the top bit set, six bits each, ended by 0xFE (and the line break
+    // after it is dropped); and 0xFF 0x00 starts a three-byte sequence that is skipped.
+    void v1PrintOutputParsing()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QSignalSpy empty(r.io, &OMVSession::printEmpty);
+        auto print = [&](const QByteArray &text) {
+            r.camera([&text](FakeV1Device &d) { d.text = text; });
+            printed.clear();
+            r.io->getTxBuffer();
+            return empty.wait(3000);
+        };
+
+        // UTF-8, two to six bytes to a character (five and six are the old, long forms).
+        const QByteArray utf8 = "h\xC3\xA9llo \xE2\x82\xAC \xF0\x9F\x98\x80 "
+                                "\xF8\x88\x80\x80\x80 \xFC\x84\x80\x80\x80\x80\n";
+        QVERIFY(print(utf8));
+        QCOMPARE(printed.at(0).at(0).toByteArray(), utf8);
+
+        // A lead byte that nothing follows is dropped; so is a byte that is no lead at all.
+        QVERIFY(print("a\xC3" "b\n"));
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("ab\n"));
+
+        // The skipped sequence, and an 0xFF that doesn't start one.
+        QVERIFY(print(QByteArray("a\xFF\0zb\xFF" "c\n", 8)));
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("abc\n"));
+    }
+
+    void v1PrintOutputCarriesFrames_data()
+    {
+        QTest::addColumn<int>("padding");
+        QTest::newRow("whole groups") << 0;
+        QTest::newRow("one byte over") << 1;
+        QTest::newRow("two bytes over") << 2;
+    }
+
+    void v1PrintOutputCarriesFrames()
+    {
+        QFETCH(int, padding);
+        QByteArray j = jpeg(16, 8);
+        j.append(QByteArray((3 - (j.size() % 3)) % 3, '\0'));
+        j.append(QByteArray(padding, '\0'));
+
+        // Six bits to a byte, top bit set, 0xFE to end; then the line break the camera adds.
+        QByteArray text = "before\n";
+        qsizetype i = 0;
+        for (; i + 3 <= j.size(); i += 3) {
+            const int x = uint8_t(j.at(i)) | (uint8_t(j.at(i + 1)) << 8) | (uint8_t(j.at(i + 2)) << 16);
+            for (int shift = 0; shift < 24; shift += 6) {
+                text.append(char(0x80 | ((x >> shift) & 0x3F)));
+            }
+        }
+        if (j.size() - i == 2) {
+            const int x = uint8_t(j.at(i)) | (uint8_t(j.at(i + 1)) << 8);
+            for (int shift = 0; shift < 18; shift += 6) {
+                text.append(char(0x80 | ((x >> shift) & 0x3F)));
+            }
+        } else if (j.size() - i == 1) {
+            text.append(char(0x80 | (uint8_t(j.at(i)) & 0x3F)));
+            text.append(char(0x80 | ((uint8_t(j.at(i)) >> 6) & 0x3F)));
+        }
+        text.append("\xFE\r\nafter\n");
+
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([&text](FakeV1Device &d) { d.text = text; });
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QSignalSpy frame(r.io, &OMVSession::frameBufferData);
+        QSignalSpy empty(r.io, &OMVSession::printEmpty);
+        r.io->getTxBuffer();
+        QVERIFY(empty.wait(3000));
+        QCOMPARE(frame.size(), 1);
+        QCOMPARE(frame.at(0).at(0).value<QPixmap>().size(), QSize(16, 8));
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("before\nafter\n"));
+    }
+
+    // A line without its newline waits for more; if a read then finds nothing more, it is
+    // printed as it stands. The same on each way of reading print output.
+    void partialLinesAreFlushed_data()
+    {
+        QTest::addColumn<bool>("v2");
+        QTest::addColumn<bool>("viaGetState");
+        QTest::newRow("v1 getTxBuffer") << false << false;
+        QTest::newRow("v1 getState") << false << true;
+        QTest::newRow("v2 getTxBuffer") << true << false;
+        QTest::newRow("v2 getState") << true << true;
+    }
+
+    void partialLinesAreFlushed()
+    {
+        QFETCH(bool, v2);
+        QFETCH(bool, viaGetState);
+        V1 v1Rig;
+        V2 v2Rig;
+        OMVSession *io = v2 ? v2Rig.io : v1Rig.io;
+        QVERIFY(v2 ? v2Rig.connect() : v1Rig.connect());
+        if (v2) {
+            QVERIFY(run(io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+            v2Rig.camera([](FakeDevice &d) { d.channel(FakeDevice::STDOUT).data = "partial"; });
+        } else {
+            v1Rig.camera([](FakeV1Device &d) { d.text = "partial"; });
+        }
+
+        QSignalSpy printed(io, &OMVSession::printData);
+        const Command read = viaGetState ? Command([](OMVSession *s) { s->getState(); })
+                                         : Command([](OMVSession *s) { s->getTxBuffer(); });
+        QVERIFY(run(io, read));
+        QCOMPARE(printed.size(), 0);        // no newline yet: held
+        QVERIFY(run(io, read));
+        QCOMPARE(printed.size(), 1);        // nothing more came: printed as it is
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
+        QVERIFY(run(io, read));
+        QCOMPARE(printed.size(), 1);
+    }
+
+    // Closing prints a held partial line first (v2).
+    void v2CloseFlushesAPartialLine()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        r.camera([](FakeDevice &d) { d.channel(FakeDevice::STDOUT).data = "partial"; });
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getTxBuffer(); }));
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        r.io->close();
+        QVERIFY(closed.wait(3000));
+        QCOMPARE(printed.size(), 1);
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
+    }
+
+    // ---- frames ----------------------------------------------------------------------------
+
+    // A frame whose size is a multiple of the USB packet size is asked for one byte longer: a
+    // read that size would end in a zero-length packet, which puts the host out of step.
+    void v1FramesOffThePacketSize()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.opcodes.clear(); d.writes.clear(); d.setFrame(8, 8, 1, QByteArray(64, '\x40')); });
+        QSignalSpy frame(r.io, &OMVSession::frameBufferData);
+        r.io->frameSizeDump();
+        QVERIFY(frame.wait(3000));
+        QCOMPARE(frame.at(0).at(0).value<QPixmap>().size(), QSize(8, 8));
+        QCOMPARE(r.dev.lastReadLength, uint32_t(65));
+
+        // High-speed USB has 512-byte packets.
+        r.io->setHighSpeed(true);
+        r.camera([](FakeV1Device &d) { d.setFrame(32, 16, 1, QByteArray(512, '\x40')); });
+        r.io->frameSizeDump();
+        QVERIFY(frame.wait(3000));
+        QCOMPARE(r.dev.lastReadLength, uint32_t(513));
+    }
+
+    // A frame size that makes no sense is no frame.
+    void v1NonsenseFrameSizes()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        QSignalSpy frame(r.io, &OMVSession::frameBufferData);
+        QSignalSpy empty(r.io, &OMVSession::frameBufferEmpty);
+        r.camera([](FakeV1Device &d) { d.setFrame(40000, 8, 1, QByteArray(64, '\x40')); });
+        r.io->frameSizeDump();
+        QVERIFY(empty.wait(3000));
+        QCOMPARE(empty.at(0).at(0).toBool(), true);
+        QCOMPARE(frame.size(), 0);
+        QCOMPARE(r.dev.opcodes.count(uint8_t(0x82)), 0); // never asked for
+    }
+
+    // ---- the v1 profiler ---------------------------------------------------------------------
+
+    void v1ReadsProfilerRecords()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        // Two records with one event counter each: 5 x uint32, 2 x uint64, 1 event, 4 spare = 48.
+        QByteArray records;
+        for (uint32_t n = 1; n <= 2; ++n) {
+            for (uint32_t v : {0x08000000u + n, 0x08001000u + n, 7u * n, 1u, 9u}) {
+                records.append(reinterpret_cast<const char *>(&v), 4);
+            }
+            for (uint64_t v : {uint64_t(100) * n, uint64_t(2000) * n, uint64_t(55) * n}) {
+                records.append(reinterpret_cast<const char *>(&v), 8);
+            }
+            records.append(QByteArray(4, '\0'));
+        }
+        r.camera([&records](FakeV1Device &d) {
+            d.profileRecordCount = 2;
+            d.profileRecordSize = 48;
+            d.profileEventCount = 1;
+            d.profileRecords = records;
+        });
+
+        QSignalSpy done(r.io, &OMVSession::readProfileDone);
+        r.io->readProfile();
+        QVERIFY(done.wait(3000));
+        const auto got = done.at(0).at(0).value<QList<profile_record_t>>();
+        QCOMPARE(got.size(), 2);
+        QCOMPARE(got.at(1).address, 0x08000002u);
+        QCOMPARE(got.at(1).call_count, 14u);
+        QCOMPARE(got.at(1).total_cycles, uint64_t(4000));
+        QCOMPARE(got.at(1).events, QList<uint64_t>({110}));
+
+        // Records that add up to a multiple of the packet size: the last one is left behind.
+        r.camera([&records](FakeV1Device &d) {
+            d.profileRecordCount = 4;
+            d.profileRecordSize = 48;   // 192 = 3 x 64
+            d.profileRecords = records + records;
+        });
+        r.io->readProfile();
+        QVERIFY(done.wait(3000));
+        QCOMPARE(done.at(1).at(0).value<QList<profile_record_t>>().size(), 3);
+
+        // Nothing recorded.
+        r.camera([](FakeV1Device &d) { d.profileRecordCount = 0; });
+        r.io->readProfile();
+        QVERIFY(done.wait(3000));
+        QVERIFY(done.at(2).at(0).value<QList<profile_record_t>>().isEmpty());
+    }
+
+    // GET_STATE says whether the profiler is on, and whether it has event counters.
+    void v1StateReportsTheProfiler()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        QVERIFY(!r.io->getProfileEnabled());
+        r.camera([](FakeV1Device &d) { d.profilerEnabled = true; d.hasPmu = true; });
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getState(); }));
+        QVERIFY(r.io->getProfileEnabled());
+    }
+
+    // ---- timeouts part-way through ---------------------------------------------------------
+
+    // A command made of several reads fails as a whole when a later read gets no answer.
+    void v1TimesOutPartWay_data()
+    {
+        QTest::addColumn<int>("silenceOn");
+        QTest::addColumn<Command>("command");
+        QTest::newRow("frame dump") << 0x82 << Command([](OMVSession *s) { s->frameSizeDump(); });
+        QTest::newRow("print read") << 0x8F << Command([](OMVSession *s) { s->getTxBuffer(); });
+        QTest::newRow("profile dump") << 0x95 << Command([](OMVSession *s) { s->readProfile(); });
+    }
+
+    void v1TimesOutPartWay()
+    {
+        QFETCH(int, silenceOn);
+        QFETCH(Command, command);
+        // Reads that may be cut short give up on a stall with what they have; without the stall
+        // timeout they fail outright. Both ways end the command.
+        for (int stall : {100, 100000}) {
+            QJsonDocument doc = settings();
+            QJsonObject root = doc.object();
+            QJsonObject protocol = root.value(QStringLiteral("protocol")).toObject();
+            QJsonObject v1 = protocol.value(QStringLiteral("v1")).toObject();
+            v1[QStringLiteral("overrideReadStallTimeout")] = stall;
+            protocol[QStringLiteral("v1")] = v1;
+            root[QStringLiteral("protocol")] = protocol;
+
+            V1 r{QJsonDocument(root)};
+            QVERIFY(r.connect());
+            r.camera([silenceOn](FakeV1Device &d) {
+                d.silenceOn = uint8_t(silenceOn);
+                d.text = "some text\n";
+                d.setFrame(8, 4, 1, QByteArray(32, '\x40'));
+                d.profileRecordCount = 1;
+                d.profileRecordSize = 48;
+                d.profileRecords = QByteArray(48, '\0');
+            });
+            QVERIFY(run(r.io, command));
+            QVERIFY(r.io->queueisEmpty());
+            r.io->getTimeout();
+        }
+    }
+
+    // The probe on a camera that says nothing: it is taken for a v1 camera.
+    void probeOnASilentCamera_data()
+    {
+        QTest::addColumn<bool>("split");
+        QTest::newRow("whole") << false;
+        QTest::newRow("split") << true;
+    }
+
+    void probeOnASilentCamera()
+    {
+        QFETCH(bool, split);
+        V1 r;
+        r.dev.silent = true;
+        QVERIFY(r.open());
+        QSignalSpy detected(r.io, &OMVSession::protocolVersionDone);
+        r.io->checkProtocolVerison(split);
+        QVERIFY(detected.wait(8000));
+        QVERIFY(!r.io->v2ProtocolEnabled());
+    }
+
+    // Commands queued behind one that times out fail with it, in order -- a close included.
+    void v1QueuedCommandsFailTogether()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        QSignalSpy sensor(r.io, &OMVSession::sensorIdDone);
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        QSignalSpy emptied(r.io, &OMVSession::queueEmpty);
+        r.io->getScriptRunning();
+        r.io->sensorId();
+        r.io->close();
+        QVERIFY(closed.wait(8000));
+        QCOMPARE(running.size(), 1);
+        QCOMPARE(sensor.size(), 1);
+        QVERIFY(r.io->queueisEmpty());
+        QVERIFY(r.io->getTimeout());
+    }
+
+    void v1CommandsWithoutAPortInTheOlderForms_data() { commandRows(); }
+
+    // The same as v1CommandsWithoutAPort, for the commands' older (inline argument) forms.
+    void v1CommandsWithoutAPortInTheOlderForms()
+    {
+        QFETCH(Command, command);
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.silent = true; });
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getScriptRunning(); }));
+        QVERIFY(r.io->getTimeout());
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        r.io->getTimeout();
+    }
+
+    // ---- what is queued ----------------------------------------------------------------------
+
+    // The IDE asks whether a poll is already queued before queueing another.
+    void queuedQueries()
+    {
+        V1 v1;
+        QVERIFY(v1.connect());
+        struct { Command issue; std::function<bool(OMVSession *)> queued; } v1Polls[] = {
+            {[](OMVSession *s) { s->frameSizeDump(); }, [](OMVSession *s) { return s->frameSizeDumpQueued(); }},
+            {[](OMVSession *s) { s->getScriptRunning(); }, [](OMVSession *s) { return s->getScriptRunningQueued(); }},
+            {[](OMVSession *s) { s->getAttribute(ATTR_CONTRAST); }, [](OMVSession *s) { return s->getAttributeQueued(); }},
+            {[](OMVSession *s) { s->getTxBuffer(); }, [](OMVSession *s) { return s->getTxBufferQueued(); }},
+            {[](OMVSession *s) { s->getState(); }, [](OMVSession *s) { return s->getStateQueued(); }},
+            {[](OMVSession *s) { s->readProfile(); }, [](OMVSession *s) { return s->readProfileQueued(); }},
+        };
+        for (const auto &poll : v1Polls) {
+            QVERIFY(!poll.queued(v1.io));
+            QSignalSpy emptied(v1.io, &OMVSession::queueEmpty);
+            poll.issue(v1.io);
+            QVERIFY(poll.queued(v1.io));
+            QVERIFY(emptied.wait(3000));
+            QVERIFY(!poll.queued(v1.io));
+        }
+
+        V2 v2;
+        QVERIFY(v2.connect());
+        QVERIFY(run(v2.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        struct { Command issue; std::function<bool(OMVSession *)> queued; } v2Polls[] = {
+            {[](OMVSession *s) { s->frameSizeDump(); }, [](OMVSession *s) { return s->frameSizeDumpQueued(); }},
+            {[](OMVSession *s) { s->getScriptRunning(); }, [](OMVSession *s) { return s->getScriptRunningQueued(); }},
+            {[](OMVSession *s) { s->getTxBuffer(); }, [](OMVSession *s) { return s->getTxBufferQueued(); }},
+            {[](OMVSession *s) { s->getState(); }, [](OMVSession *s) { return s->getStateQueued(); }},
+            {[](OMVSession *s) { s->readProfile(); }, [](OMVSession *s) { return s->readProfileQueued(); }},
+            {[](OMVSession *s) { s->getMemoryStats(); }, [](OMVSession *s) { return s->getMemoryStatsQueued(); }},
+            {[](OMVSession *s) { s->getSystemInfo(); }, [](OMVSession *s) { return s->getSystemInfoQueued(); }},
+            {[](OMVSession *s) { s->getProtocolStats(); }, [](OMVSession *s) { return s->getProtocolStatsQueued(); }},
+            {[](OMVSession *s) { s->readChannels(); }, [](OMVSession *s) { return s->readChannelsQueued(); }},
+        };
+        for (const auto &poll : v2Polls) {
+            QVERIFY(!poll.queued(v2.io));
+            QSignalSpy emptied(v2.io, &OMVSession::queueEmpty);
+            poll.issue(v2.io);
+            QVERIFY(poll.queued(v2.io));
+            QVERIFY(emptied.wait(3000));
+            QVERIFY(!poll.queued(v2.io));
+        }
+    }
+
+    // ---- the v1 debug log names every command ------------------------------------------------
+
+    void v1DebugLogNamesEveryCommand_data() { commandRows(); }
+
+    void v1DebugLogNamesEveryCommand()
+    {
+        QFETCH(Command, command);
+        QStringList lines;
+        enableTestLogging(true);
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        OMVSerialThread::setDebugLevel(3);
+        V1 r;
+        QVERIFY(r.connect());
+        r.io->breakUpGetAttributeCommand(true);
+        r.camera([](FakeV1Device &d) {
+            d.text = "hello\n";
+            d.setFrame(8, 4, 1, QByteArray(32, '\x40'));
+            d.profileRecordCount = 1;
+            d.profileRecordSize = 48;
+            d.profileRecords = QByteArray(48, '\0');
+        });
+        lines.clear();
+        QVERIFY(run(r.io, command));
+        OMVSerialThread::setDebugLevel(0);
+        // Whatever was sent was logged by name, never by number.
+        QVERIFY(!lines.join(QString()).contains(QStringLiteral("0X")));
+    }
+
+    // ---- v2: the frame-ready poll -------------------------------------------------------------
+
+    void v2FrameReadyPoll()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QSignalSpy ready(r.thread, &OMVSerialThread::frameReady);
+        emit r.thread->getFrameReady();     // not connected yet: no frame
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.at(0).at(0).toBool(), false);
+
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        QByteArray event;
+        r.camera([&event](FakeDevice &d) { event = d.emitEvent(FakeDevice::STREAM_CH, 0xFFFF); });
+        r.server.send(event);
+        QTest::qWait(50);
+        emit r.thread->getFrameReady();
+        QVERIFY(ready.wait(3000));
+        QCOMPARE(ready.at(1).at(0).toBool(), true);
+    }
 };
 
 QTEST_MAIN(TestSession)

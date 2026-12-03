@@ -118,6 +118,7 @@ QByteArray FakeV1Device::feed(QByteArrayView in)
                 m_pendingLength = length;
                 m_hasPending = true;
             } else {
+                lastReadLength = length;
                 QByteArray reply = read(opcode, length);
                 if (shortReplies > 0 && !reply.isEmpty()) {
                     --shortReplies;
@@ -210,8 +211,18 @@ QByteArray FakeV1Device::read(uint8_t opcode, uint32_t length)
         break;
     }
 
+    case PROFILE_SIZE:
+        put32(r, profileRecordCount);
+        put32(r, profileRecordSize);
+        put32(r, profileEventCount);
+        break;
+
+    case PROFILE_DUMP:
+        r = profileRecords;
+        break;
+
     default:
-        break; // PROFILE_* and anything unknown: zeros
+        break; // anything unknown: zeros
     }
 
     // A read is answered with exactly the length asked for.
