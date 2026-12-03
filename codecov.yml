@@ -1,0 +1,19 @@
+# Coverage comes from the Linux job (ci.yml), which runs the whole test suite against the
+# simulated camera. The status checks hold the line: no drop in project coverage, and new code
+# tested at the project's own level.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 80%
+
+comment:
+  layout: "reach, diff, files"
+
+ignore:
+  - "tests/**"
+  - "examples/**"

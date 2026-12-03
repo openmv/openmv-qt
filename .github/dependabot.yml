@@ -1,0 +1,14 @@
+# Keep the CI actions current. A compromised third-party action runs with the
+# workflow's token (and here the Codecov token), so the actions are watched like
+# code. Grouped and monthly, so the one update that matters isn't lost in a
+# stream of them. Security updates are not grouped or delayed -- GitHub raises
+# those separately, as they land.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
