@@ -116,14 +116,18 @@ set(OPENMV_QT_SESSION_HEADERS
 )
 
 set(OPENMV_QT_SESSION_SOURCES
+    src/session/omv_pixformat.cpp
     src/session/omv_serial_port_info.cpp
     src/session/omv_serial_thread.cpp
     src/session/omv_serial_thread_p.h
     src/session/omv_serial_thread_v2.cpp
     src/session/omv_serialize.cpp
     src/session/omv_session.cpp
+    src/session/omv_session_commands.cpp
+    src/session/omv_session_p.h
     src/session/v1/omv_v1_serial.cpp
     src/session/v1/omv_v1_serial_bootloader.cpp
+    src/session/v1/omv_v1_session_bootloader.cpp
 )
 
 add_library(openmv-qt-session ${OPENMV_QT_SESSION_SOURCES} ${OPENMV_QT_SESSION_HEADERS})
