@@ -14,6 +14,7 @@
 
 #include <QtCore/QThread>
 
+#include <stdexcept>
 #include <utility>
 
 class FakePort : public omv::OMVPort
@@ -44,6 +45,15 @@ public:
         if (m_writeFails) {
             return -1;
         }
+        if (m_throwOnWrite == 1) {
+            throw std::runtime_error("port exploded");
+        } else if (m_throwOnWrite == 2) {
+            throw 42; // not even an exception
+        }
+        if (m_zeroWrites > 0) {
+            --m_zeroWrites;
+            return 0;
+        }
         // Optionally accept only part of the write, as a full OS buffer would.
         const qint64 n = (m_shortWrites > 0) ? qMin<qint64>(maxSize, 3) : maxSize;
         if (m_shortWrites > 0) {
@@ -57,7 +67,7 @@ public:
     }
 
     qint64 bytesAvailable() override { return m_rx.size(); }
-    qint64 bytesToWrite() override { return 0; }
+    qint64 bytesToWrite() override { return m_stuck ? 1 : 0; }
 
     bool waitForReadyRead(int msecs) override
     {
@@ -79,6 +89,9 @@ public:
     void failWrites(bool on) { m_writeFails = on; }
     void shortWrites(int n) { m_shortWrites = n; }
     void setReliable(bool on) { m_reliable = on; } // unreliable: serial-like (keep-alives on Windows)
+    void throwOnWrite(int kind) { m_throwOnWrite = kind; } // 1: std::runtime_error, 2: an int
+    void zeroWrites(int n) { m_zeroWrites = n; }            // accept nothing, as a full buffer would
+    void stuck(bool on) { m_stuck = on; }                    // written bytes never drain
 
 private:
     FakeDevice *m_device;
@@ -89,4 +102,7 @@ private:
     int m_shortWrites = 0;
     int m_maxPayload = 4096;
     bool m_reliable = true;
+    int m_throwOnWrite = 0;
+    int m_zeroWrites = 0;
+    bool m_stuck = false;
 };

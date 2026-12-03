@@ -3,6 +3,7 @@
  * Copyright (c) 2025-2026 OpenMV, LLC.
  */
 
+#include "testlog.h"
 #include "omv_image.h"
 
 #include <QtCore/QBuffer>
@@ -36,6 +37,16 @@ class TestImage : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase() { enableTestLogging(); }
+
+    // Zero-sized images: the sizes agree, but there is nothing to wrap.
+    void emptyImagesAreNull()
+    {
+        for (uint32_t format : {PIXFORMAT_BINARY, PIXFORMAT_GRAYSCALE, PIXFORMAT_RGB565, PIXFORMAT_ARGB8}) {
+            QVERIFY(convert_to_rgb888(QByteArray(), 0, 0, format).isNull());
+        }
+    }
+
     void grayscale()
     {
         const QByteArray px("\x00\x40\x80\xFF\x10\x20\x30\x40", 8); // 4x2
@@ -154,7 +165,7 @@ private slots:
         QCOMPARE(get_format_string(PIXFORMAT_ARGB8), QStringLiteral("ARGB8"));
         QCOMPARE(get_format_string(PIXFORMAT_JPEG), QStringLiteral("JPEG"));
         QCOMPARE(get_format_string(PIXFORMAT_PNG), QStringLiteral("PNG"));
-        QCOMPARE(get_format_string(0xABCD), QStringLiteral("0X0000ABCD"));
+        QCOMPARE(get_format_string(0xABCD), QStringLiteral("0x0000ABCD"));
     }
 };
 

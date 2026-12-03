@@ -296,6 +296,14 @@ void FakeDevice::process(uint8_t channel, uint8_t opcode, const QByteArray &payl
         sendStatus(opcode, channel, nakStatus);
         return;
     }
+    if (opcode == silenceOn) {
+        silent = true;
+        return;
+    }
+    if (replyWith.contains(opcode)) {
+        send(opcode, channel, replyWith.take(opcode));
+        return;
+    }
 
     switch (opcode) {
     case PROTO_SYNC:
@@ -470,7 +478,11 @@ void FakeDevice::process(uint8_t channel, uint8_t opcode, const QByteArray &payl
             sendStatus(opcode, channel, S_INVALID);
             break;
         }
-        const QByteArray data = it->data.mid(offset, length);
+        QByteArray data = it->data.mid(offset, length);
+        if (shortReads > 0 && data.size() > 1) {
+            --shortReads;
+            data.chop(1);
+        }
         if (data.isEmpty()) {
             sendStatus(opcode, channel, S_FAILED);
             break;

@@ -8,6 +8,7 @@
 
 #include "fakedevice.h"
 #include "fakeport.h"
+#include "testlog.h"
 #include "omv_camera.h"
 #include "omv_constants.h"
 #include "omv_debug.h"
@@ -16,6 +17,7 @@
 #include "omv_transport.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
 #include <QtGui/QImage>
 #include <QtTest/QtTest>
@@ -88,14 +90,7 @@ class TestCamera : public QObject
 private slots:
     void init()
     {
-        // OMV_TEST_LOG=1 prints the library's log; otherwise the lines go nowhere.
-        if (qEnvironmentVariableIsSet("OMV_TEST_LOG")) {
-            OMVDebug::setSink([](const QString &l) { fprintf(stderr, "%s", qPrintable(l)); });
-            OMVTransport::setLoggingEnabled(true);
-        } else {
-            OMVDebug::setSink([](const QString &) {});
-        }
-        OMVDebug::setEnabled(true); // walk the logging paths; the lines go nowhere
+        enableTestLogging();
     }
 
     void cleanup()
@@ -607,6 +602,259 @@ private slots:
         lines.clear();
         r.cam.printSystemInfo();
         QVERIFY(lines.size() > 5);
+    }
+
+    // Replies too short for what they should hold are errors, not garbage.
+    void malformedRepliesThrow()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.replyWith[OMVPOpcode::CHANNEL_SIZE] = QByteArray("ab");
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.channelSize(QStringLiteral("stdout")));
+        r.dev.replyWith[OMVPOpcode::CHANNEL_POLL] = QByteArray("ab");
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.readStatus());
+        r.dev.replyWith[OMVPOpcode::PROTO_STATS] = QByteArray(8, '\0');
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.deviceStats());
+        r.dev.replyWith[OMVPOpcode::SYS_MEMORY] = QByteArray("ab");
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.memoryStats());
+        r.dev.replyWith[OMVPOpcode::PROTO_GET_CAPS] = QByteArray("ab");
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.updateCapabilities());
+        r.dev.replyWith[OMVPOpcode::PROTO_VERSION] = QByteArray(8, '\0');
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.systemInfo());
+        r.dev.replyWith[OMVPOpcode::SYS_INFO] = QByteArray(8, '\0');
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.systemInfo());
+    }
+
+    // SYS_MEMORY that claims more pools than it carries yields the ones it has.
+    void truncatedMemoryStats()
+    {
+        Rig r;
+        r.cam.connect();
+        QByteArray p(4, '\0');
+        p[0] = char(3);                              // three entries...
+        p.append(QByteArray(24, '\0'));              // ...but only one
+        r.dev.replyWith[OMVPOpcode::SYS_MEMORY] = p;
+        QCOMPARE(r.cam.memoryStats().size(), 1);
+    }
+
+    // An empty channel list (a camera mid-reboot) leaves no channels: commands that need one
+    // quietly do nothing.
+    void missingChannels()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.replyWith[OMVPOpcode::CHANNEL_LIST] = QByteArray();
+        r.cam.exec(QStringLiteral("print(1)")); // refreshes the (now empty) list; no stdin
+        QVERIFY(r.dev.executed.isEmpty());
+        QVERIFY(!r.cam.hasChannel(QStringLiteral("stdout")));
+        r.cam.streaming(true);
+        QVERIFY(!r.dev.streaming);
+        QVERIFY(r.cam.readStdout().isEmpty());
+        OMVFrame f;
+        QVERIFY(!r.cam.readFrame(f));
+    }
+
+    // A second, built-in channel with a name already taken doesn't replace the first.
+    void duplicateBuiltinNamesKeepTheFirst()
+    {
+        Rig r;
+        r.dev.channel(FakeDevice::STDOUT).data = "first";
+        r.dev.addChannel(9, "stdout", FakeDevice::READ).data = "second";
+        r.cam.connect();
+        QCOMPARE(r.cam.readStdout(), QStringLiteral("first"));
+    }
+
+    // Channels registered by the script are picked up on next use.
+    void registeredChannelsArePickedUp()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.addChannel(6, "late", FakeDevice::READ | FakeDevice::DYNAMIC).data = "x";
+        r.port->inject(r.dev.emitEvent(0, OMVPEventType::CHANNEL_REGISTERED));
+        r.cam.pollEvents();
+        r.cam.streaming(true); // looks a channel up: the list is refreshed first
+        QVERIFY(r.cam.hasChannel(QStringLiteral("late")));
+
+        r.dev.addChannel(7, "later", FakeDevice::READ | FakeDevice::DYNAMIC).data = "y";
+        r.port->inject(r.dev.emitEvent(0, OMVPEventType::CHANNEL_REGISTERED));
+        r.cam.pollEvents();
+        QCOMPARE(r.cam.readDynamicChannels().size(), 2);
+        QCOMPARE(r.cam.channelEventCounts().size(), 6); // 0-3, 6 and 7
+    }
+
+    void disconnectedCamerasDontAsk()
+    {
+        FakeDevice dev;
+        FakePort *port = new FakePort(&dev);
+        OMVCamera cam(port, true, true, false, true, 0.3, 3, 4096, 0.0);
+        QVERIFY_THROWS_EXCEPTION(OMVPException, cam.memoryStats());
+        QVERIFY_THROWS_EXCEPTION(OMVPException, cam.setStreamSource(1));
+        delete port;
+    }
+
+    void connectGivesUp()
+    {
+        {
+            Rig r;
+            r.cam.setConnectTimeout(1);
+            r.dev.dropOpcode = OMVPOpcode::PROTO_SYNC; // the first attempt waits out its timeout
+            r.dev.dropOpcodeCount = 1;
+            QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.cam.connect());
+        }
+        {
+            Rig r;
+            r.port->close();
+            QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.cam.connect());
+        }
+    }
+
+    // A lost SYNC is retried, and events that arrive during the handshake are handled.
+    void handshakeRetriesAndHandlesEvents()
+    {
+        Rig r;
+        r.dev.dropOpcode = OMVPOpcode::PROTO_SYNC;
+        r.dev.dropOpcodeCount = 1;
+        r.dev.queueEvent(0, OMVPEventType::CHANNEL_REGISTERED);
+        r.cam.connect();
+        QVERIFY(r.cam.isConnected());
+    }
+
+    // Exceptions from the port that aren't protocol errors still come out as protocol errors.
+    void portExceptionsBecomeProtocolErrors()
+    {
+        Rig r;
+        r.cam.connect();
+        r.port->throwOnWrite(1);
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.memoryStats());
+        r.port->throwOnWrite(2);
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.memoryStats());
+        r.port->throwOnWrite(0);
+    }
+
+    // Disconnecting waits a moment for unsent bytes, but not forever.
+    void disconnectDoesntWaitForever()
+    {
+        Rig r;
+        r.cam.connect();
+        r.port->stuck(true);
+        QElapsedTimer t;
+        t.start();
+        r.cam.disconnect();
+        QVERIFY(t.elapsed() < 3000);
+        r.port->stuck(false);
+    }
+
+    // A frame that comes back short is skipped.
+    void shortFramesAreSkipped()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.setFrame(FakeDevice::frame(4, 4, PIXFORMAT_GRAYSCALE, QByteArray(16, '\0')));
+        r.dev.shortReads = 1;
+        OMVFrame f;
+        QVERIFY(!r.cam.readFrame(f));
+        QVERIFY(r.cam.readFrame(f));
+    }
+
+    // Raw PNG streaming sizes the stream to the buffer, like JPEG.
+    void rawPngStreaming()
+    {
+        Rig r;
+        r.cam.connect();
+        r.cam.streaming(true, true);
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        r.dev.setFrame(FakeDevice::frame(8, 8, PIXFORMAT_PNG, png));
+        OMVFrame f;
+        r.cam.readFrame(f); // the first raw frame sizes the stream (and is dropped)
+        QVERIFY(r.cam.streamingResolution().width() > 0);
+    }
+
+    // A camera that stops answering mid-read: the read gives up with a timeout.
+    void readsTimeOutWhenTheCameraGoesSilent()
+    {
+        {
+            Rig r;
+            r.cam.connect();
+            r.dev.setFrame(FakeDevice::frame(4, 4, PIXFORMAT_GRAYSCALE, QByteArray(16, '\0')));
+            r.dev.silenceOn = OMVPOpcode::CHANNEL_READ; // locked, then gone mid-read
+            OMVFrame f;
+            QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.cam.readFrame(f));
+        }
+        {
+            Rig r;
+            FakeDevice::Channel &p = r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+            p.data = QByteArray(48, '\0');
+            p.shape = {1, 48};
+            r.cam.connect();
+            r.dev.silenceOn = OMVPOpcode::CHANNEL_UNLOCK; // read, then gone before the unlock
+            QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.cam.readProfile());
+        }
+    }
+
+    void profilerEdgeCases()
+    {
+        Rig r;
+        FakeDevice::Channel &p = r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+        p.data = QByteArray(48, '\0');
+        p.shape = {1, 48};
+        r.cam.connect();
+
+        // A lost read is retried (and the channel unlocked in between).
+        r.dev.dropOpcode = OMVPOpcode::CHANNEL_READ;
+        r.dev.dropOpcodeCount = 1;
+        QCOMPARE(r.cam.readProfile().size(), 1);
+        QVERIFY(!p.locked);
+        // So is a lost unlock.
+        r.dev.dropOpcode = OMVPOpcode::CHANNEL_UNLOCK;
+        r.dev.dropOpcodeCount = 1;
+        QCOMPARE(r.cam.readProfile().size(), 1);
+        QVERIFY(!p.locked);
+
+        // A bare reply to SHAPE: no shape.
+        r.dev.replyWith[OMVPOpcode::CHANNEL_SHAPE] = QByteArray();
+        QVERIFY(r.cam.readProfile().isEmpty());
+        // A shape that isn't whole 32-bit values.
+        r.dev.replyWith[OMVPOpcode::CHANNEL_SHAPE] = QByteArray(6, '\0');
+        QVERIFY_THROWS_EXCEPTION(OMVPException, r.cam.readProfile());
+        p.locked = false;
+
+        // A shape whose size overflows 32 bits: only the records that are there.
+        p.shape = {0x80000001u, 2};
+        p.data = QByteArray(2, '\0');
+        QCOMPARE(r.cam.readProfile().size(), 1);
+    }
+
+    // With events, the frame and script state come from events, re-polled after a second.
+    void eventStateIsRepolledAfterASecond()
+    {
+        Rig r;
+        r.cam.connect();
+        QVERIFY(!r.cam.frameReady());
+        QVERIFY(!r.cam.frameReady());
+        QVERIFY(!r.cam.scriptRunning());
+        QVERIFY(!r.cam.scriptRunning());
+        QCOMPARE(r.cam.frameReadyAndScriptRunning(), qMakePair(false, false));
+        QCOMPARE(r.cam.frameReadyAndScriptRunning(), qMakePair(false, false));
+        QTest::qWait(1100);
+        r.dev.running = true;
+        QVERIFY(r.cam.scriptRunning());
+        QVERIFY(!r.cam.frameReady());
+        QCOMPARE(r.cam.frameReadyAndScriptRunning(), qMakePair(false, true));
+    }
+
+    // A bare ACK is an empty payload, not the bytes "true".
+    void bareAcksAreEmpty()
+    {
+        Rig r;
+        r.cam.connect();
+        r.dev.channel(FakeDevice::STDOUT).data = "abc";
+        r.dev.replyWith[OMVPOpcode::CHANNEL_READ] = QByteArray();
+        QVERIFY(r.cam.channelRead(QStringLiteral("stdout"), 3).isEmpty());
     }
 };
 

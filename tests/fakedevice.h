@@ -115,6 +115,10 @@ public:
     uint16_t nakStatus = 0x01;
     bool lockBusy = false;     // LOCK answers BUSY
     bool silent = false;       // the device has gone away
+    int shortReads = 0;        // a READ returns one byte less than asked for
+    uint8_t silenceOn = 0xFF;  // the device goes away on receiving this opcode
+    // Answer the next command with this opcode with this payload instead (empty: a bare reply).
+    QMap<uint8_t, QByteArray> replyWith;
 
     static constexpr uint8_t STDIN = 1;
     static constexpr uint8_t STDOUT = 2;

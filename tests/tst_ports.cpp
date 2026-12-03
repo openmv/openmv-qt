@@ -14,6 +14,7 @@
 #include <QtCore/QThread>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
+#include <QtSerialPort/QSerialPortInfo>
 #include <QtTest/QtTest>
 
 using namespace omv;
@@ -47,6 +48,26 @@ class TestPorts : public QObject
     Q_OBJECT
 
 private slots:
+    // A serial port's name makes a serial port. (Needs one on the machine.)
+    void factoryMakesSerialPorts()
+    {
+        const QList<QSerialPortInfo> ports = QSerialPortInfo::availablePorts();
+        if (ports.isEmpty()) {
+            QSKIP("no serial port on this machine");
+        }
+        OMVPort *port = OMVPortFactory::createPort(ports.first().portName());
+        QCOMPARE(port->portType(), OMVPortType_Serial);
+        delete port;
+    }
+
+    // A name that isn't a serial port is a network camera.
+    void factoryMakesNetworkPorts()
+    {
+        OMVPort *port = OMVPortFactory::createPort(QStringLiteral("omv-1:192.168.1.2:43985"));
+        QCOMPARE(port->portType(), OMVPortType_Network);
+        delete port;
+    }
+
     void initTestCase()
     {
         m_server = new DeviceServer;

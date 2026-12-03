@@ -16,6 +16,20 @@ class TestMisc : public QObject
     Q_OBJECT
 
 private slots:
+    // A QDebug manipulator of the library's own (QDebug &(*)(QDebug &)) is applied.
+    void debugManipulators()
+    {
+        QStringList lines;
+        OMVDebug::setSink([&lines](const QString &line) { lines.append(line); });
+        OMVDebug::setEnabled(true);
+        omvDebug() << static_cast<QDebug &(*)(QDebug &)>([](QDebug &d) -> QDebug & { return d << "tagged"; });
+        OMVDebug::setEnabled(false);
+        omvDebug() << static_cast<QDebug &(*)(QDebug &)>([](QDebug &d) -> QDebug & { return d << "hidden"; });
+        OMVDebug::setSink(nullptr);
+        QCOMPARE(lines.size(), 1);
+        QVERIFY(lines.at(0).contains(QStringLiteral("tagged")));
+    }
+
     void opcodeNames()
     {
         const QList<QPair<quint8, QString>> names = {

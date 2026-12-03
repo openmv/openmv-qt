@@ -4,6 +4,7 @@
  */
 
 #include "fakeport.h"
+#include "testlog.h"
 #include "omv_constants.h"
 #include "omv_crc.h"
 #include "omv_debug.h"
@@ -63,15 +64,7 @@ private slots:
     void init()
     {
         // Exercise the logging paths too; the lines go nowhere.
-        // OMV_TEST_LOG=1 prints the library's log; otherwise the lines go nowhere.
-        if (qEnvironmentVariableIsSet("OMV_TEST_LOG")) {
-            OMVDebug::setSink([](const QString &l) { fprintf(stderr, "%s", qPrintable(l)); });
-        } else {
-            OMVDebug::setSink([](const QString &) {});
-        }
-        OMVDebug::setEnabled(true);
-        OMVTransport::setLoggingEnabled(true);
-        OMVTransport::setFragmentLoggingEnabled(true);
+        enableTestLogging();
     }
 
     void cleanup()
@@ -296,6 +289,117 @@ private slots:
         r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0);
         QCOMPARE(uint8_t(r.port.sent().at(2)), uint8_t(0));
     }
+
+    // A response reassembled from fragments to exactly 64 KB (a raw 256x256 grayscale frame, say)
+    // is its payload, not a bare ACK: its size doesn't fit -- and used to wrap in -- the 16-bit
+    // length field.
+    void reassembles64KB()
+    {
+        Rig r;
+        const QByteArray data(65536, 'f');
+        uint8_t seq = 0;
+        for (qsizetype off = 0; off < data.size(); off += 4082, ++seq) {
+            const QByteArray part = data.mid(off, 4082);
+            const bool last = (off + part.size()) >= data.size();
+            r.port.inject(pkt(seq, 3, last ? 0 : OMVPFlags::FRAGMENT, 0x26, part));
+        }
+        const QVariant resp = r.transport.recv_packet();
+        QCOMPARE(resp.typeId(), int(QMetaType::QByteArray));
+        QCOMPARE(resp.toByteArray().size(), 65536);
+    }
+
+    // An ACK carries the sequence of the packet it acknowledges -- which, after a gap, isn't the
+    // one the host expected. The camera only accepts an ACK whose sequence matches.
+    void acksCarryThePacketsSequence()
+    {
+        Rig r;
+        r.port.inject(pkt(7, 2, OMVPFlags::ACK_REQ, 0x25, QByteArray("gap")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("gap"));
+        QCOMPARE(r.port.sent(), pkt(7, 2, OMVPFlags::ACK, 0x25));
+    }
+
+    // A message that grows past the limit (its last fragment lost, or a desync) is dropped, and
+    // the next response still gets through.
+    void dropsRunawayMessages()
+    {
+        Rig r;
+        r.transport.set_max_message_size(100);
+        r.port.inject(pkt(0, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray(60, 'a')));
+        r.port.inject(pkt(1, 3, OMVPFlags::FRAGMENT, 0x26, QByteArray(60, 'b')));
+        r.port.inject(pkt(2, 3, 0, 0x26, QByteArray("ok")));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("ok"));
+        QCOMPARE(r.transport.stats.checksum, 1u);
+    }
+
+    // A partly written packet whose rest never drains times out.
+    void stuckWritesTimeOut()
+    {
+        Rig r(0.05);
+        r.port.shortWrites(1);
+        r.port.stuck(true);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException,
+                                 r.transport.send_packet(OMVPOpcode::PROTO_SYNC, 0, 0));
+    }
+
+    // With simulated drops, an ACK can be lost on its own (its packet arrived, the ACK didn't).
+    void simulatedDropsLoseAcks()
+    {
+        Rig r(0.2, 0.5);
+        for (int i = 0; i < 200; ++i) {
+            r.port.inject(pkt(0, 2, OMVPFlags::EVENT | OMVPFlags::ACK_REQ, OMVPOpcode::CHANNEL_EVENT));
+        }
+        while (r.transport.recv_packet(true).isValid()) {
+        }
+        const qsizetype acks = r.port.sent().count(QByteArray("\xAA\xD5", 2));
+        QVERIFY(acks > 0);
+        QVERIFY(acks < r.events.size());
+    }
+
+    // Packets with an opcode the library doesn't know are logged by number.
+    void logsUnknownOpcodes()
+    {
+        QStringList lines;
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        Rig r;
+        r.port.inject(pkt(0, 0, OMVPFlags::EVENT, 0xEE));
+        r.transport.recv_packet(true);
+        QVERIFY(lines.join(QString()).contains(QStringLiteral("0xEE")));
+    }
+
+    // Half a header waits for the rest.
+    void waitsForTheRestOfAHeader()
+    {
+        Rig r;
+        const QByteArray p = pkt(0, 2, 0, 0x25, QByteArray("whole"));
+        r.port.inject(p.left(5));
+        QVERIFY(!r.transport.recv_packet(true).isValid());
+        r.port.inject(p.mid(5));
+        QCOMPARE(r.transport.recv_packet().toByteArray(), QByteArray("whole"));
+    }
+
+    // Polling with no time at all returns nothing without reading.
+    void pollingWithoutTime()
+    {
+        Rig r;
+        QVERIFY(!r.transport.recv_packet(true, false, 0).isValid());
+    }
+
+#ifdef Q_OS_WIN
+    // A keep-alive the port won't take, and whose byte then never drains, times out.
+    void stuckKeepAlivesTimeOut()
+    {
+        Rig r(0.05);
+        r.port.setReliable(false);
+        r.port.zeroWrites(1);
+        r.port.stuck(true);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, r.transport.recv_packet());
+        // One the port takes later, once it has drained, is fine.
+        Rig later(0.05);
+        later.port.setReliable(false);
+        later.port.zeroWrites(1);
+        QVERIFY_THROWS_EXCEPTION(OMVPTimeoutException, later.transport.recv_packet()); // no reply
+    }
+#endif
 };
 
 QTEST_GUILESS_MAIN(TestTransport)
