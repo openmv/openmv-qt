@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Protocol Camera Interface
  *
@@ -15,7 +15,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QVariantMap>
 #include <QtCore/QString>
-#include <QtGui/QPixmap>
+#include <QtGui/QImage>
 
 #include "omv_exceptions.h"
 #include "omv_transport.h"
@@ -27,7 +27,7 @@ struct OMVFrame {
     int      height = 0;
     uint32_t format = 0;
     uint32_t depth  = 0;
-    QPixmap  pixmap;
+    QImage   image;   // decoded frame (a QImage, so frames can be read off the GUI thread)
     int      raw_size = 0;
     float    fps     = 0.0f; // on-camera FPS from the stream header (v5.0.0+)
     bool     has_fps = false; // header carried the fps field (offset >= 24)

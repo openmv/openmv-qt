@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Protocol Transport Layer
  *
@@ -164,32 +164,9 @@ void OMVTransport::log(int seq,
     /*
         Log packet information for debugging
     */
-    QString opcode_str;
-    switch (opcode) {
-    case OMVPOpcode::PROTO_SYNC:      opcode_str = "PROTO_SYNC"; break;
-    case OMVPOpcode::PROTO_GET_CAPS:  opcode_str = "PROTO_GET_CAPS"; break;
-    case OMVPOpcode::PROTO_SET_CAPS:  opcode_str = "PROTO_SET_CAPS"; break;
-    case OMVPOpcode::PROTO_STATS:     opcode_str = "PROTO_STATS"; break;
-
-    case OMVPOpcode::SYS_RESET:       opcode_str = "SYS_RESET"; break;
-    case OMVPOpcode::SYS_BOOT:        opcode_str = "SYS_BOOT"; break;
-    case OMVPOpcode::SYS_INFO:        opcode_str = "SYS_INFO"; break;
-    case OMVPOpcode::SYS_EVENT:       opcode_str = "SYS_EVENT"; break;
-
-    case OMVPOpcode::CHANNEL_LIST:    opcode_str = "CHANNEL_LIST"; break;
-    case OMVPOpcode::CHANNEL_POLL:    opcode_str = "CHANNEL_POLL"; break;
-    case OMVPOpcode::CHANNEL_LOCK:    opcode_str = "CHANNEL_LOCK"; break;
-    case OMVPOpcode::CHANNEL_UNLOCK:  opcode_str = "CHANNEL_UNLOCK"; break;
-    case OMVPOpcode::CHANNEL_SHAPE:   opcode_str = "CHANNEL_SHAPE"; break;
-    case OMVPOpcode::CHANNEL_SIZE:    opcode_str = "CHANNEL_SIZE"; break;
-    case OMVPOpcode::CHANNEL_READ:    opcode_str = "CHANNEL_READ"; break;
-    case OMVPOpcode::CHANNEL_WRITE:   opcode_str = "CHANNEL_WRITE"; break;
-    case OMVPOpcode::CHANNEL_IOCTL:   opcode_str = "CHANNEL_IOCTL"; break;
-    case OMVPOpcode::CHANNEL_EVENT:   opcode_str = "CHANNEL_EVENT"; break;
-
-    default:
+    QString opcode_str = opcodeName(quint8(opcode));
+    if (opcode_str.isEmpty()) {
         opcode_str = QStringLiteral("0x%1").arg(opcode, 2, 16, QChar('0')).toUpper();
-        break;
     }
 
     QString flags_str = _format_flags(uint8_t(flags));

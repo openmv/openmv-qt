@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Image Utilities
  *
@@ -12,7 +12,7 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QString>
-#include <QtGui/QPixmap>
+#include <QtGui/QImage>
 #include <cstdint>
 
 namespace omv {
@@ -35,17 +35,17 @@ static constexpr uint32_t PIXFORMAT_PNG       = 0x06070000;  // Variable size PN
         pixformat (int): Pixel format identifier
 
     Returns:
-        QPixmap: Pixmap for display. Null pixmap on error.
+        QImage: The decoded image. A null image on error.
 
     Note:
         If out_format_string is provided, it receives "GRAY", "RGB565", "JPEG",
         or a hex string for unknown formats.
 */
-QPixmap convert_to_rgb888(const QByteArray &raw_data,
-                          int width,
-                          int height,
-                          uint32_t pixformat,
-                          QString *out_format_string = nullptr);
+QImage convert_to_rgb888(const QByteArray &raw_data,
+                         int width,
+                         int height,
+                         uint32_t pixformat,
+                         QString *out_format_string = nullptr);
 
 /*
     Get a human-readable format string from pixel format code

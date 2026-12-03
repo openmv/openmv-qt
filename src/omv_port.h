@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Port
  *
@@ -72,8 +72,12 @@ class OMVSerialPort : public OMVPort
 {
     Q_OBJECT
 public:
+    // The baud rate an OpenMV Cam's USB port answers at.
+    static constexpr qint32 DefaultBaudRate = 921600;
+
     explicit OMVSerialPort(const QString &name, QObject *parent = nullptr);
     OMVPortType_t portType() override { return OMVPortType_Serial; }
+    qint32 baudRate();
     int readTimeoutMs() override;
     int readStallTimeoutMs() override;
     bool hasVIDPID() override;

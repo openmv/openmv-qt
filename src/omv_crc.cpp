@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * CRC implementation for OpenMV Protocol
  *

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Image Utilities
  *
@@ -15,7 +15,7 @@
 
 namespace omv {
 
-static QPixmap _convert_binary(const QByteArray &raw_data,
+static QImage _convert_binary(const QByteArray &raw_data,
                                int width,
                                int height,
                                QString *fmt_str)
@@ -30,7 +30,7 @@ static QPixmap _convert_binary(const QByteArray &raw_data,
         omvDebug().noquote()
         << "❌ Binary data size mismatch: expected"
         << expected << ", got" << raw_data.size();
-        return QPixmap();
+        return QImage();
     }
 
     // Wrap raw bytes as Binary without copying.
@@ -42,13 +42,13 @@ static QPixmap _convert_binary(const QByteArray &raw_data,
 
     if (binary.isNull()) {
         omvDebug() << "❌ Failed to wrap BINARY image data";
-        return QPixmap();
+        return QImage();
     }
 
-    return QPixmap::fromImage(binary);
+    return binary.copy(); // the wrapped bytes belong to raw_data
 }
 
-static QPixmap _convert_grayscale(const QByteArray &raw_data,
+static QImage _convert_grayscale(const QByteArray &raw_data,
                                   int width,
                                   int height,
                                   QString *fmt_str)
@@ -63,7 +63,7 @@ static QPixmap _convert_grayscale(const QByteArray &raw_data,
         omvDebug().noquote()
         << "❌ Grayscale data size mismatch: expected"
         << expected << ", got" << raw_data.size();
-        return QPixmap();
+        return QImage();
     }
 
     // Wrap raw bytes as Grayscale8 without copying.
@@ -75,13 +75,13 @@ static QPixmap _convert_grayscale(const QByteArray &raw_data,
 
     if (gray.isNull()) {
         omvDebug() << "❌ Failed to wrap GRAY image data";
-        return QPixmap();
+        return QImage();
     }
 
-    return QPixmap::fromImage(gray);
+    return gray.copy(); // the wrapped bytes belong to raw_data
 }
 
-static QPixmap _convert_rgb565(const QByteArray &raw_data,
+static QImage _convert_rgb565(const QByteArray &raw_data,
                                int width,
                                int height,
                                QString *fmt_str)
@@ -96,7 +96,7 @@ static QPixmap _convert_rgb565(const QByteArray &raw_data,
         omvDebug().noquote()
         << "❌ RGB565 data size mismatch: expected"
         << expected << ", got" << raw_data.size();
-        return QPixmap();
+        return QImage();
     }
 
     // Wrap raw bytes as RGB16 (Qt treats this as RGB565) without copying.
@@ -108,13 +108,13 @@ static QPixmap _convert_rgb565(const QByteArray &raw_data,
 
     if (rgb565.isNull()) {
         omvDebug() << "❌ Failed to wrap RGB565 image data";
-        return QPixmap();
+        return QImage();
     }
 
-    return QPixmap::fromImage(rgb565);
+    return rgb565.copy(); // the wrapped bytes belong to raw_data
 }
 
-static QPixmap _convert_argb8(const QByteArray &raw_data,
+static QImage _convert_argb8(const QByteArray &raw_data,
                               int width,
                               int height,
                               QString *fmt_str)
@@ -129,7 +129,7 @@ static QPixmap _convert_argb8(const QByteArray &raw_data,
         omvDebug().noquote()
         << "❌ ARGB8 data size mismatch: expected"
         << expected << ", got" << raw_data.size();
-        return QPixmap();
+        return QImage();
     }
 
     // Wrap raw bytes as ARGB8 (Qt treats this as ARGB32) without copying.
@@ -141,13 +141,13 @@ static QPixmap _convert_argb8(const QByteArray &raw_data,
 
     if (argb8.isNull()) {
         omvDebug() << "❌ Failed to wrap ARGB8 image data";
-        return QPixmap();
+        return QImage();
     }
 
-    return QPixmap::fromImage(argb8);
+    return argb8.copy(); // the wrapped bytes belong to raw_data
 }
 
-static QPixmap _convert_jpeg(const QByteArray &raw_data,
+static QImage _convert_jpeg(const QByteArray &raw_data,
                              int width,
                              int height,
                              QString *fmt_str)
@@ -160,7 +160,7 @@ static QPixmap _convert_jpeg(const QByteArray &raw_data,
     QImage img;
     if (!img.loadFromData(raw_data, "JPG") && !img.loadFromData(raw_data, "JPEG")) {
         omvDebug() << "❌ JPEG decode error: QImage::loadFromData failed";
-        return QPixmap();
+        return QImage();
     }
 
     if (width > 0 && height > 0) {
@@ -171,14 +171,14 @@ static QPixmap _convert_jpeg(const QByteArray &raw_data,
             << "pixels worth of RGB,"
             << "got image"
             << img.width() << "x" << img.height();
-            return QPixmap();
+            return QImage();
         }
     }
 
-    return QPixmap::fromImage(img);
+    return img;
 }
 
-static QPixmap _convert_png(const QByteArray &raw_data,
+static QImage _convert_png(const QByteArray &raw_data,
                             int width,
                             int height,
                             QString *fmt_str)
@@ -191,7 +191,7 @@ static QPixmap _convert_png(const QByteArray &raw_data,
     QImage img;
     if (!img.loadFromData(raw_data, "PNG")) {
         omvDebug() << "❌ PNG decode error: QImage::loadFromData failed";
-        return QPixmap();
+        return QImage();
     }
 
     if (width > 0 && height > 0) {
@@ -202,24 +202,24 @@ static QPixmap _convert_png(const QByteArray &raw_data,
             << "pixels worth of RGB,"
             << "got image"
             << img.width() << "x" << img.height();
-            return QPixmap();
+            return QImage();
         }
     }
 
-    return QPixmap::fromImage(img);
+    return img;
 }
 
-QPixmap convert_to_rgb888(const QByteArray &raw_data,
-                          int width,
-                          int height,
-                          uint32_t pixformat,
-                          QString *out_format_string)
+QImage convert_to_rgb888(const QByteArray &raw_data,
+                         int width,
+                         int height,
+                         uint32_t pixformat,
+                         QString *out_format_string)
 {
     /*
         Convert various pixel formats to RGB888.
     */
     QString fmt;
-    QPixmap pm;
+    QImage pm;
 
     if (pixformat == PIXFORMAT_BINARY) {
         pm = _convert_binary(raw_data, width, height, &fmt);
@@ -237,7 +237,7 @@ QPixmap convert_to_rgb888(const QByteArray &raw_data,
         // Unknown format - return raw data and let caller handle it
         fmt = QStringLiteral("%1").arg(pixformat, 8, 16, QChar('0')).toUpper();
         omvDebug().noquote().nospace() << "❌ Unknown pixel format: 0x" << fmt;
-        pm = QPixmap(); // null pixmap
+        pm = QImage(); // null image
     }
 
     if (out_format_string) {

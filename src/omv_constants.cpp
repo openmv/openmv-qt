@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Protocol Constants
  *
@@ -19,11 +19,13 @@ QString opcodeName(quint8 opcode)
     case OMVPOpcode::PROTO_GET_CAPS: return QStringLiteral("PROTO_GET_CAPS");
     case OMVPOpcode::PROTO_SET_CAPS: return QStringLiteral("PROTO_SET_CAPS");
     case OMVPOpcode::PROTO_STATS:    return QStringLiteral("PROTO_STATS");
+    case OMVPOpcode::PROTO_VERSION:  return QStringLiteral("PROTO_VERSION");
 
     case OMVPOpcode::SYS_RESET:      return QStringLiteral("SYS_RESET");
     case OMVPOpcode::SYS_BOOT:       return QStringLiteral("SYS_BOOT");
     case OMVPOpcode::SYS_INFO:       return QStringLiteral("SYS_INFO");
     case OMVPOpcode::SYS_EVENT:      return QStringLiteral("SYS_EVENT");
+    case OMVPOpcode::SYS_MEMORY:     return QStringLiteral("SYS_MEMORY");
 
     case OMVPOpcode::CHANNEL_LIST:   return QStringLiteral("CHANNEL_LIST");
     case OMVPOpcode::CHANNEL_POLL:   return QStringLiteral("CHANNEL_POLL");

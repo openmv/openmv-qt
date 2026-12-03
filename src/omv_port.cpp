@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Port
  *
@@ -33,6 +33,14 @@ namespace omv {
 OMVSerialPort::OMVSerialPort(const QString &name, QObject *parent) : OMVPort(name, parent)
 {
     m_serialPort = new QSerialPort(name, this);
+    // OpenMV Cams answer the protocol over USB only at this rate (Qt's default, 9600, gets
+    // silence), so it is the default here; setBaudRate() overrides it, e.g. for a UART link.
+    m_serialPort->setBaudRate(DefaultBaudRate);
+}
+
+qint32 OMVSerialPort::baudRate()
+{
+    return m_serialPort->baudRate();
 }
 
 int OMVSerialPort::readTimeoutMs()
@@ -114,7 +122,12 @@ QByteArray OMVSerialPort::readAll()
 
 qint64 OMVSerialPort::write(const char *data, qint64 maxSize)
 {
-    return m_serialPort->write(data, maxSize);
+    // QSerialPort::write() only buffers: the bytes go out when an event loop runs or on flush().
+    // The protocol sends and then blocks reading the reply without returning to an event loop, so
+    // flush here -- otherwise a caller with no running event loop never sends anything at all.
+    qint64 ret = m_serialPort->write(data, maxSize);
+    m_serialPort->flush();
+    return ret;
 }
 
 qint64 OMVSerialPort::bytesAvailable()

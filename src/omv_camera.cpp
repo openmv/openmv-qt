@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Copyright (c) 2025 OpenMV, LLC.
+ * Copyright (c) 2025-2026 OpenMV, LLC.
  *
  * OpenMV Protocol Camera Interface
  *
@@ -1202,7 +1202,7 @@ bool OMVCamera::readFrameInner(OMVFrame &outFrame)
             QByteArray raw_data = data.mid(offset);
 
             QString fmt_str;
-            QPixmap pm = convert_to_rgb888(raw_data,
+            QImage pm = convert_to_rgb888(raw_data,
                                            int(width),
                                            int(height),
                                            pixfmt,
@@ -1252,7 +1252,7 @@ bool OMVCamera::readFrameInner(OMVFrame &outFrame)
             outFrame.height  = int(height);
             outFrame.format  = pixfmt;
             outFrame.depth   = depth;
-            outFrame.pixmap  = pm;
+            outFrame.image   = pm;
             outFrame.raw_size = raw_data.size();
             outFrame.fps     = fps;
             outFrame.has_fps = has_fps;
@@ -1533,13 +1533,14 @@ QVariantMap OMVCamera::systemInfo()
         m.insert(QStringLiteral("framebuffer_size_kb"),   memory[2]);
         m.insert(QStringLiteral("stream_buffer_size_kb"), memory[3]);
 
-        fw_v << uint8_t(fw_ver[0]) << uint8_t(fw_ver[1]) << uint8_t(fw_ver[2]);
+        // Assign, don't append: these are re-read on every connect.
+        fw_v = QVariantList() << uint8_t(fw_ver[0]) << uint8_t(fw_ver[1]) << uint8_t(fw_ver[2]);
         m.insert(QStringLiteral("firmware_version"), fw_v);
 
-        proto_v << uint8_t(proto_ver[0]) << uint8_t(proto_ver[1]) << uint8_t(proto_ver[2]);
+        proto_v = QVariantList() << uint8_t(proto_ver[0]) << uint8_t(proto_ver[1]) << uint8_t(proto_ver[2]);
         m.insert(QStringLiteral("protocol_version"), proto_v);
 
-        boot_v << uint8_t(boot_ver[0]) << uint8_t(boot_ver[1]) << uint8_t(boot_ver[2]);
+        boot_v = QVariantList() << uint8_t(boot_ver[0]) << uint8_t(boot_ver[1]) << uint8_t(boot_ver[2]);
         m.insert(QStringLiteral("bootloader_version"), boot_v);
 
         streamingRes = bestFitAspect(stream_buffer_size_kb * 1024, 2, QSize(640, 480));
