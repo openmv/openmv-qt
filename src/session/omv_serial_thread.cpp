@@ -3,7 +3,7 @@
  * Copyright (c) 2023-2026 OpenMV, LLC.
  */
 
-#include "openmvpluginserialport.h"
+#include "omv_serial_thread.h"
 #include "omv_debug.h"
 #include "omv_constants.h"
 #include "omv_crc.h"

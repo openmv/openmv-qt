@@ -9,7 +9,7 @@
 #include <QtCore>
 #include <QtGui>
 
-#include "openmvpluginserialport.h"
+#include "omv_serial_thread.h"
 
 #define ATTR_CONTRAST                   0
 #define ATTR_BRIGHTNESS                 1

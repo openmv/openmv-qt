@@ -10,7 +10,7 @@
 #include <QtNetwork>
 #include <QtGui/QPixmap>
 
-#include "myqserialportinfo.h"
+#include "omv_serial_port_info.h"
 
 #include "omv_camera.h"
 #include "omv_port.h"

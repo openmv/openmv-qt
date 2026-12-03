@@ -104,15 +104,15 @@ endif()
 # the protocol library above, or over the old (v1) protocol -- behind an asynchronous API. Moved
 # here from the IDE as it was; see src/session.
 set(OPENMV_QT_SESSION_HEADERS
-    src/session/myqserialportinfo.h
-    src/session/openmvpluginio.h
-    src/session/openmvpluginserialport.h
+    src/session/omv_serial_port_info.h
+    src/session/omv_session.h
+    src/session/omv_serial_thread.h
 )
 
 set(OPENMV_QT_SESSION_SOURCES
-    src/session/myqserialportinfo.cpp
-    src/session/openmvpluginio.cpp
-    src/session/openmvpluginserialport.cpp
+    src/session/omv_serial_port_info.cpp
+    src/session/omv_session.cpp
+    src/session/omv_serial_thread.cpp
 )
 
 add_library(openmv-qt-session ${OPENMV_QT_SESSION_SOURCES} ${OPENMV_QT_SESSION_HEADERS})

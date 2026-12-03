@@ -5,7 +5,7 @@
 
 #include <QtCore>
 
-#include "myqserialportinfo.h"
+#include "omv_serial_port_info.h"
 
 namespace OpenMV {
 namespace Internal {
