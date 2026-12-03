@@ -100,9 +100,9 @@ if(OPENMV_QT_COVERAGE)
     endif()
 endif()
 
-# The session layer: the OpenMV IDE's serial thread and I/O objects, which run a camera -- over
-# the protocol library above, or over the old (v1) protocol -- behind an asynchronous API. Moved
-# here from the IDE as it was; see src/session.
+# The session layer: the OpenMV IDE's serial thread (OMVSerialThread) and I/O object (OMVSession),
+# which run a camera -- over the protocol library above, or over the old (v1) protocol -- behind
+# an asynchronous API. Moved here from the IDE as it was; see src/session.
 set(OPENMV_QT_SESSION_HEADERS
     src/session/omv_pixformat.h
     src/session/omv_serial_port_info.h

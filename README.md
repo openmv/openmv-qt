@@ -166,6 +166,9 @@ omvstream omv-004732634236:192.168.1.20:43985
 
 ## What's in the library
 
+Two libraries. `OpenMVQt::openmv-qt` (`src/protocol`) is the protocol: blocking calls that do one
+thing each, the same commands as the openmv Python package.
+
 | | |
 |---|---|
 | `omv_camera.h` | `OMVCamera`: the camera API -- connect, scripts, stdout, frames, channels, profiler, system and memory info |
@@ -177,6 +180,20 @@ omvstream omv-004732634236:192.168.1.20:43985
 | `omv_crc.h` | The protocol's CRC-16 and CRC-32 |
 | `omv_exceptions.h` | The exceptions the library throws |
 | `omv_debug.h` | Optional packet- and event-level logging, to a sink you provide |
+
+`OpenMVQt::session` (`src/session`) is what the OpenMV IDE runs a camera with, moved here from the
+IDE as it was. It links the protocol library and adds a thread and an asynchronous API: commands in
+as slots, results out as signals. It also speaks the old (v1) protocol, for cameras with firmware
+from before v2. It has no tests of its own yet.
+
+| | |
+|---|---|
+| `omv_session.h` | `OMVSession`: the camera API the IDE calls. For v2 it forwards each command to the serial thread; for v1 it builds the commands and handles the replies itself |
+| `omv_serial_thread.h` | `OMVSerialThread`: owns the port on its own thread. Runs v2 commands through `OMVCamera`, and carries v1 commands |
+| `omv_serial_port_info.h` | `OMVSerialPortInfo`: `QSerialPortInfo`, with the right USB IDs and strings on Linux |
+| `omv_pixformat.h` | Pixel format codes, old and new, and decoding a frame in either |
+| `omv_usb_ids.h`, `omv_usb_packet_sizes.h` | USB vendor and product IDs; endpoint and chunk sizes |
+| `v1/` | The v1 protocol's constants, its transport (on the serial thread), its replies and its bootloader commands |
 
 ## Testing
 

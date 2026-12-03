@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `OpenMVQt::session` (`src/session`): the OpenMV IDE's serial thread and I/O objects, moved here
+  as they were and renamed (`OMVSession`, `OMVSerialThread`, `OMVSerialPortInfo`, in
+  `omv::session`), with their sources split by what each part does and the old (v1) protocol in
+  `v1/`. No logic changes. It has no tests of its own yet, so the coverage gate measures
+  `src/protocol` only.
+
+### Changed
+
+- The protocol library's sources moved to `src/protocol`. Include paths and the
+  `OpenMVQt::openmv-qt` target are unchanged.
+
 ## [1.0.1] - 2026-12-03
 
 ### Fixed
