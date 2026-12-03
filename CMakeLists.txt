@@ -104,9 +104,14 @@ endif()
 # the protocol library above, or over the old (v1) protocol -- behind an asynchronous API. Moved
 # here from the IDE as it was; see src/session.
 set(OPENMV_QT_SESSION_HEADERS
+    src/session/omv_pixformat.h
     src/session/omv_serial_port_info.h
-    src/session/omv_session.h
     src/session/omv_serial_thread.h
+    src/session/omv_session.h
+    src/session/omv_usb_ids.h
+    src/session/omv_usb_packet_sizes.h
+    src/session/v1/omv_v1_bootloader_constants.h
+    src/session/v1/omv_v1_constants.h
 )
 
 set(OPENMV_QT_SESSION_SOURCES
@@ -127,6 +132,7 @@ set_target_properties(openmv-qt-session PROPERTIES
 
 target_include_directories(openmv-qt-session PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/session>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/session/v1>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/openmv-qt>)
 
 target_link_libraries(openmv-qt-session PUBLIC openmv-qt)
