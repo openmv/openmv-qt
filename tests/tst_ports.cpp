@@ -114,15 +114,9 @@ private slots:
         OMVNetworkPort badPort(QStringLiteral("x:127.0.0.1:notaport"));
         QVERIFY(!badPort.open(QIODevice::ReadWrite));
 
-        // A port that was just listened on and closed: the connection is refused. (Not a fixed port
-        // like 1: some CI hosts, such as GitHub's macOS runners, accept connections on it.)
-        quint16 closedPort;
-        {
-            QTcpServer server;
-            QVERIFY(server.listen(QHostAddress::LocalHost));
-            closedPort = server.serverPort();
-        }
-        OMVNetworkPort refused(QStringLiteral("x:127.0.0.1:%1").arg(closedPort));
+        // An address that isn't one: the connection fails. (Not a closed local port: GitHub's macOS
+        // runners accept connections to any localhost port, listened on or not.)
+        OMVNetworkPort refused(QStringLiteral("x:256.0.0.1:43985"));
         QVERIFY(!refused.open(QIODevice::ReadWrite));
         QVERIFY(!refused.isOpen());
         QVERIFY(!refused.errorString().isEmpty());
