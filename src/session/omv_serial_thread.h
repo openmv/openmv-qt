@@ -207,6 +207,14 @@ private:
 
     void write(const QByteArray &data, int startWait, int stopWait, int timeout);
 
+    // The steps of command().
+    void learnMTU();
+    void drainBeforeCommand(const OMVV1Command &command, const QJsonObject &obj);
+    void answerProbeAsV2(const OMVV1Command &command);
+    void logSend(const OMVV1Command &command, int dbgOp, int dbgLevel);
+    void readResponse(const OMVV1Command &command, const QJsonObject &obj, bool dbgLog, int dbgLevel);
+    void waitAfterCommand(const QJsonObject &obj);
+
     QTimer *m_idleTimer;
     QPointer<OMVPort> m_port;
     OMVCamera *m_camera;

@@ -194,6 +194,257 @@ void OMVSerialThreadWorker::write(const QByteArray &data, int startWait, int sto
     }
 }
 
+// Find the largest read the link carries in one go: try sizes from LEARN_MTU_MAX down, halving,
+// until one comes back whole. Reports the size, or failure (and drops the port).
+void OMVSerialThreadWorker::learnMTU()
+{
+    bool ok = false;
+
+    for(int i = LEARN_MTU_MAX; i >= LEARN_MTU_MIN; i /= 2)
+    {
+        QByteArray learnMTU;
+        serializeByte(learnMTU, __USBDBG_CMD);
+        serializeByte(learnMTU, __USBDBG_LEARN_MTU);
+        serializeLong(learnMTU, i - 1);
+
+        write(learnMTU, LEARN_MTU_START_DELAY, LEARN_MTU_END_DELAY, LEARN_MTU_WRITE_TIMEOUT);
+
+        if(!m_port)
+        {
+            break;
+        }
+        else
+        {
+            QByteArray response;
+            QElapsedTimer elaspedTimer;
+            elaspedTimer.start();
+
+            do
+            {
+                m_port->waitForReadyRead(1);
+                response.append(m_port->readAll());
+            }
+            while((response.size() < (i - 1)) && (!elaspedTimer.hasExpired(LEATN_MTU_READ_TIMEOUT)));
+
+            if(response.size() >= (i - 1))
+            {
+                QByteArray temp;
+                serializeLong(temp, (i - 1));
+                emit commandResult(OMVV1CommandResult(true, temp));
+                ok = true;
+                break;
+            }
+        }
+    }
+
+    if(!ok)
+    {
+        if(m_port)
+        {
+            delete m_port;
+            m_port = Q_NULLPTR;
+        }
+
+        emit commandResult(OMVV1CommandResult(false, QByteArray()));
+    }
+}
+
+// Read and discard whatever the camera is sending until it has been quiet for the flush timeout
+// (or the maximum is up). For the protocol probe, also note whether a v2 packet went by.
+void OMVSerialThreadWorker::drainBeforeCommand(const OMVV1Command &command, const QJsonObject &obj)
+{
+    int flush_timeout = FLUSH_TIMEOUT;
+    int override_flush_timeout = obj.value(QStringLiteral("overrideFlushTimeout")).toInt(-1);
+    if (override_flush_timeout >= 0) flush_timeout = override_flush_timeout;
+
+    int flush_max_timeout = FLUSH_MAX_TIMEOUT;
+    int override_flush_max_timeout = obj.value(QStringLiteral("overrideFlushMaxTimeout")).toInt(-1);
+    if (override_flush_max_timeout >= 0) flush_max_timeout = override_flush_max_timeout;
+
+    QElapsedTimer elaspedTimer;
+    elaspedTimer.start();
+
+    // The camera may never stop sending data, so don't wait forever for the port to go idle.
+    QElapsedTimer flushTimer;
+    flushTimer.start();
+
+    // For the protocol probe, watch the drained bytes for a V2 packet. A
+    // camera already in V2 debug mode may never go idle (a script printing
+    // in a loop makes it send a stdout notify event every 50 ms), so once
+    // one is seen stop draining and answer the probe as V2 below. Keep the
+    // last HEADER_SIZE - 1 bytes so a header split across reads is found.
+    QByteArray probeTail;
+    bool probeSawV2 = false;
+
+    do
+    {
+        m_port->waitForReadyRead(0);
+
+        QByteArray data = m_port->readAll();
+
+        if(!data.isEmpty())
+        {
+            elaspedTimer.restart();
+
+            if(command.m_protocolProbe)
+            {
+                probeTail.append(data);
+
+                if(containsV2Header(probeTail))
+                {
+                    probeSawV2 = true;
+                    break;
+                }
+
+                probeTail = probeTail.right(OMVProto::HEADER_SIZE - 1);
+            }
+        }
+    }
+    while((!elaspedTimer.hasExpired(flush_timeout)) && (!flushTimer.hasExpired(flush_max_timeout)));
+
+    if(command.m_protocolProbe)
+    {
+        m_probeSawV2 = probeSawV2; // the drain runs on the probe's first part only
+    }
+}
+
+// The probe, for a camera already seen to be in v2 mode: nothing is written; the answer a v2
+// camera gives (the sync word) is reported to whichever part of the probe expects one.
+void OMVSerialThreadWorker::answerProbeAsV2(const OMVV1Command &command)
+{
+    QByteArray response;
+
+    if(command.m_responseLen > 0)
+    {
+        serializeWord(response, OMVProto::SYNC_WORD);
+        response.append(QByteArray(qMax(0, command.m_responseLen - int(response.size())), char(0)));
+        response = response.left(command.m_responseLen);
+    }
+
+    if(s_debugLevel.loadRelaxed() >= 1)
+    {
+        omv::OMVDebug().noquote().nospace()
+            << "🔎 Probe  V2 packets seen while draining - skipping the V1/V2 probe write";
+    }
+
+    emit commandResult(OMVV1CommandResult(true, response));
+}
+
+// The debug log's line for a command being written.
+void OMVSerialThreadWorker::logSend(const OMVV1Command &command, int dbgOp, int dbgLevel)
+{
+    const char *name = v1CmdName(dbgOp);
+    // dbgOp < 0 means this write isn't a __USBDBG_CMD header -- it's the payload a
+    // two-phase command (e.g. SCRIPT_EXEC, TIME_INPUT) sends in a follow-up write --
+    // so show no name rather than a bogus 0xFF opcode.
+    const QString nameStr = name ? QString::fromLatin1(name)
+        : (dbgOp >= 0) ? QStringLiteral("0x%1").arg(dbgOp & 0xFF, 2, 16, QChar('0')).toUpper()
+        : QString();
+    // Fixed-width columns so fields line up across rows for easy scanning.
+    omv::OMVDebug d;
+    d.noquote().nospace()
+        << "➡️ Send  " << nameStr.leftJustified(16)
+        << " length=" << QString::number(command.m_data.size()).rightJustified(7)
+        << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
+        << " "        << QString().leftJustified(7); // stall column (Send never stalls)
+    if(dbgLevel >= 3) d << " bytes=" << QString::fromLatin1(command.m_data.left(64).toHex(' '));
+}
+
+// Read the command's reply: as many bytes as it says to expect, within the read timeout -- or,
+// for a command that may be cut short, until the link stalls. Reports the reply, or failure
+// (and drops the port).
+void OMVSerialThreadWorker::readResponse(const OMVV1Command &command, const QJsonObject &obj, bool dbgLog, int dbgLevel)
+{
+    int read_timeout = m_port->readTimeoutMs();
+    int override_read_timeout = obj.value(QStringLiteral("overrideReadTimeout")).toInt(-1);
+    if (override_read_timeout >= 0) read_timeout = override_read_timeout;
+
+    int read_stall_timeout = m_port->readStallTimeoutMs();
+    int override_read_stall_timeout = obj.value(QStringLiteral("overrideReadStallTimeout")).toInt(-1);
+    if (override_read_stall_timeout >= 0) read_stall_timeout = override_read_stall_timeout;
+
+    QByteArray response;
+    int responseLen = command.m_responseLen;
+    QElapsedTimer elaspedTimer;
+    elaspedTimer.start();
+
+    bool readStallHappened = false;
+
+    do
+    {
+        m_port->waitForReadyRead(0);
+
+        QByteArray data = m_port->readAll();
+        response.append(data);
+
+        if(!data.isEmpty())
+        {
+            elaspedTimer.restart();
+        }
+
+        // This code helps clear out read stalls where the OS received the data but then doesn't return it to the application.
+        //
+        // This happens on windows machines generally.
+
+        if((response.size() < responseLen) && elaspedTimer.hasExpired(read_stall_timeout) && command.m_commandAbortOkay)
+        {
+            readStallHappened = true;
+            break;
+        }
+    }
+    while((response.size() < responseLen) && (!elaspedTimer.hasExpired(read_timeout)));
+
+    if((response.size() >= responseLen) || readStallHappened)
+    {
+        if(dbgLog)
+        {
+            omv::OMVDebug d;
+            d.noquote().nospace()
+                << "⬅️ Recv  " << QStringLiteral("ok").leftJustified(16)
+                << " length=" << QString::number(response.size()).rightJustified(7)
+                << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
+                << " "        << (readStallHappened ? QStringLiteral("[stall]") : QString()).leftJustified(7);
+            if(dbgLevel >= 3) d << " bytes=" << QString::fromLatin1(response.left(64).toHex(' '));
+        }
+
+        emit commandResult(OMVV1CommandResult(true, response.left(command.m_responseLen)));
+    }
+    else
+    {
+        if(dbgLog)
+        {
+            omv::OMVDebug d;
+            d.noquote().nospace()
+                << "⬅️ Recv  " << QStringLiteral("FAIL").leftJustified(16)
+                << " length=" << QString::number(response.size()).rightJustified(7)
+                << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
+                << " "        << QString().leftJustified(7) // stall column (timeout, not stall)
+                << " (timeout, wanted " << responseLen << ")";
+        }
+
+        if(m_port)
+        {
+            delete m_port;
+            m_port = Q_NULLPTR;
+        }
+
+        emit commandResult(OMVV1CommandResult(false, QByteArray()));
+    }
+}
+
+// Execute commands slowly so as to not overload the OpenMV Cam board.
+void OMVSerialThreadWorker::waitAfterCommand(const QJsonObject &obj)
+{
+    int per_command_wait = isMacHost() ? 2 : 1;
+    int override_per_command_wait = obj.value(QStringLiteral("overridePerCommandWait")).toInt();
+    if (override_per_command_wait >= 0) per_command_wait = override_per_command_wait;
+
+    if(per_command_wait > 0)
+    {
+        QThread::msleep(per_command_wait);
+    }
+}
+
 void OMVSerialThreadWorker::command(const OMVV1Command &command)
 {
     QJsonObject obj = m_firmwareSettings.object().value(QStringLiteral("protocol")).toObject().
@@ -213,55 +464,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
         }
         else if(m_port) // learn
         {
-            bool ok = false;
-
-            for(int i = LEARN_MTU_MAX; i >= LEARN_MTU_MIN; i /= 2)
-            {
-                QByteArray learnMTU;
-                serializeByte(learnMTU, __USBDBG_CMD);
-                serializeByte(learnMTU, __USBDBG_LEARN_MTU);
-                serializeLong(learnMTU, i - 1);
-
-                write(learnMTU, LEARN_MTU_START_DELAY, LEARN_MTU_END_DELAY, LEARN_MTU_WRITE_TIMEOUT);
-
-                if(!m_port)
-                {
-                    break;
-                }
-                else
-                {
-                    QByteArray response;
-                    QElapsedTimer elaspedTimer;
-                    elaspedTimer.start();
-
-                    do
-                    {
-                        m_port->waitForReadyRead(1);
-                        response.append(m_port->readAll());
-                    }
-                    while((response.size() < (i - 1)) && (!elaspedTimer.hasExpired(LEATN_MTU_READ_TIMEOUT)));
-
-                    if(response.size() >= (i - 1))
-                    {
-                        QByteArray temp;
-                        serializeLong(temp, (i - 1));
-                        emit commandResult(OMVV1CommandResult(true, temp));
-                        ok = true;
-                        break;
-                    }
-                }
-            }
-
-            if(!ok)
-            {
-                if(m_port)
-                {
-                    delete m_port;
-                    m_port = Q_NULLPTR;
-                }
-
-                emit commandResult(OMVV1CommandResult(false, QByteArray()));
-            }
+            learnMTU();
         }
         else
         {
@@ -272,59 +475,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
     {
         if (command.m_readFlushBeforeCommnad)
         {
-            int flush_timeout = FLUSH_TIMEOUT;
-            int override_flush_timeout = obj.value(QStringLiteral("overrideFlushTimeout")).toInt(-1);
-            if (override_flush_timeout >= 0) flush_timeout = override_flush_timeout;
-
-            int flush_max_timeout = FLUSH_MAX_TIMEOUT;
-            int override_flush_max_timeout = obj.value(QStringLiteral("overrideFlushMaxTimeout")).toInt(-1);
-            if (override_flush_max_timeout >= 0) flush_max_timeout = override_flush_max_timeout;
-
-            QElapsedTimer elaspedTimer;
-            elaspedTimer.start();
-
-            // The camera may never stop sending data, so don't wait forever for the port to go idle.
-            QElapsedTimer flushTimer;
-            flushTimer.start();
-
-            // For the protocol probe, watch the drained bytes for a V2 packet. A
-            // camera already in V2 debug mode may never go idle (a script printing
-            // in a loop makes it send a stdout notify event every 50 ms), so once
-            // one is seen stop draining and answer the probe as V2 below. Keep the
-            // last HEADER_SIZE - 1 bytes so a header split across reads is found.
-            QByteArray probeTail;
-            bool probeSawV2 = false;
-
-            do
-            {
-                m_port->waitForReadyRead(0);
-
-                QByteArray data = m_port->readAll();
-
-                if(!data.isEmpty())
-                {
-                    elaspedTimer.restart();
-
-                    if(command.m_protocolProbe)
-                    {
-                        probeTail.append(data);
-
-                        if(containsV2Header(probeTail))
-                        {
-                            probeSawV2 = true;
-                            break;
-                        }
-
-                        probeTail = probeTail.right(OMVProto::HEADER_SIZE - 1);
-                    }
-                }
-            }
-            while((!elaspedTimer.hasExpired(flush_timeout)) && (!flushTimer.hasExpired(flush_max_timeout)));
-
-            if(command.m_protocolProbe)
-            {
-                m_probeSawV2 = probeSawV2; // the drain runs on the probe's first part only
-            }
+            drainBeforeCommand(command, obj);
         }
 
         // The camera is known to be in V2 mode: don't write the probe (the V1 half
@@ -333,22 +484,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
         // response. Split probes skip every part; only the last expects data.
         if(command.m_protocolProbe && m_probeSawV2)
         {
-            QByteArray response;
-
-            if(command.m_responseLen > 0)
-            {
-                serializeWord(response, OMVProto::SYNC_WORD);
-                response.append(QByteArray(qMax(0, command.m_responseLen - int(response.size())), char(0)));
-                response = response.left(command.m_responseLen);
-            }
-
-            if(s_debugLevel.loadRelaxed() >= 1)
-            {
-                omv::OMVDebug().noquote().nospace()
-                    << "🔎 Probe  V2 packets seen while draining - skipping the V1/V2 probe write";
-            }
-
-            emit commandResult(OMVV1CommandResult(true, response));
+            answerProbeAsV2(command);
             return;
         }
 
@@ -365,21 +501,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
 
         if(dbgLog)
         {
-            const char *name = v1CmdName(dbgOp);
-            // dbgOp < 0 means this write isn't a __USBDBG_CMD header -- it's the payload a
-            // two-phase command (e.g. SCRIPT_EXEC, TIME_INPUT) sends in a follow-up write --
-            // so show no name rather than a bogus 0xFF opcode.
-            const QString nameStr = name ? QString::fromLatin1(name)
-                : (dbgOp >= 0) ? QStringLiteral("0x%1").arg(dbgOp & 0xFF, 2, 16, QChar('0')).toUpper()
-                : QString();
-            // Fixed-width columns so fields line up across rows for easy scanning.
-            omv::OMVDebug d;
-            d.noquote().nospace()
-                << "➡️ Send  " << nameStr.leftJustified(16)
-                << " length=" << QString::number(command.m_data.size()).rightJustified(7)
-                << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
-                << " "        << QString().leftJustified(7); // stall column (Send never stalls)
-            if(dbgLevel >= 3) d << " bytes=" << QString::fromLatin1(command.m_data.left(64).toHex(' '));
+            logSend(command, dbgOp, dbgLevel);
         }
 
         write(command.m_data, command.m_startWait, command.m_endWait, write_timeout);
@@ -390,81 +512,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
         }
         else
         {
-            int read_timeout = m_port->readTimeoutMs();
-            int override_read_timeout = obj.value(QStringLiteral("overrideReadTimeout")).toInt(-1);
-            if (override_read_timeout >= 0) read_timeout = override_read_timeout;
-
-            int read_stall_timeout = m_port->readStallTimeoutMs();
-            int override_read_stall_timeout = obj.value(QStringLiteral("overrideReadStallTimeout")).toInt(-1);
-            if (override_read_stall_timeout >= 0) read_stall_timeout = override_read_stall_timeout;
-
-            QByteArray response;
-            int responseLen = command.m_responseLen;
-            QElapsedTimer elaspedTimer;
-            elaspedTimer.start();
-
-            bool readStallHappened = false;
-
-            do
-            {
-                m_port->waitForReadyRead(0);
-
-                QByteArray data = m_port->readAll();
-                response.append(data);
-
-                if(!data.isEmpty())
-                {
-                    elaspedTimer.restart();
-                }
-
-                // This code helps clear out read stalls where the OS received the data but then doesn't return it to the application.
-                //
-                // This happens on windows machines generally.
-
-                if((response.size() < responseLen) && elaspedTimer.hasExpired(read_stall_timeout) && command.m_commandAbortOkay)
-                {
-                    readStallHappened = true;
-                    break;
-                }
-            }
-            while((response.size() < responseLen) && (!elaspedTimer.hasExpired(read_timeout)));
-
-            if((response.size() >= responseLen) || readStallHappened)
-            {
-                if(dbgLog)
-                {
-                    omv::OMVDebug d;
-                    d.noquote().nospace()
-                        << "⬅️ Recv  " << QStringLiteral("ok").leftJustified(16)
-                        << " length=" << QString::number(response.size()).rightJustified(7)
-                        << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
-                        << " "        << (readStallHappened ? QStringLiteral("[stall]") : QString()).leftJustified(7);
-                    if(dbgLevel >= 3) d << " bytes=" << QString::fromLatin1(response.left(64).toHex(' '));
-                }
-
-                emit commandResult(OMVV1CommandResult(true, response.left(command.m_responseLen)));
-            }
-            else
-            {
-                if(dbgLog)
-                {
-                    omv::OMVDebug d;
-                    d.noquote().nospace()
-                        << "⬅️ Recv  " << QStringLiteral("FAIL").leftJustified(16)
-                        << " length=" << QString::number(response.size()).rightJustified(7)
-                        << " time="   << QStringLiteral("%1ms").arg(QDateTime::currentMSecsSinceEpoch() % 10000).leftJustified(6)
-                        << " "        << QString().leftJustified(7) // stall column (timeout, not stall)
-                        << " (timeout, wanted " << responseLen << ")";
-                }
-
-                if(m_port)
-                {
-                    delete m_port;
-                    m_port = Q_NULLPTR;
-                }
-
-                emit commandResult(OMVV1CommandResult(false, QByteArray()));
-            }
+            readResponse(command, obj, dbgLog, dbgLevel);
         }
     }
     else
@@ -473,15 +521,7 @@ void OMVSerialThreadWorker::command(const OMVV1Command &command)
     }
 
     if (command.m_perCommandWait) {
-        // Execute commands slowly so as to not overload the OpenMV Cam board.
-        int per_command_wait = isMacHost() ? 2 : 1;
-        int override_per_command_wait = obj.value(QStringLiteral("overridePerCommandWait")).toInt();
-        if (override_per_command_wait >= 0) per_command_wait = override_per_command_wait;
-
-        if(per_command_wait > 0)
-        {
-            QThread::msleep(per_command_wait);
-        }
+        waitAfterCommand(obj);
     }
 }
 
