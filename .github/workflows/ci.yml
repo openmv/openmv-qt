@@ -112,7 +112,12 @@ jobs:
       # run (what can't is marked in the code, with the reason); its branches aren't gated yet.
       - name: Session coverage report (gate at 95% of lines and functions)
         run: |
-          gcovr --root . --filter src/session/ build             --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines             --exclude-branches-by-pattern '.*(new|delete|catch|dynamic_cast).*'             --txt session-coverage.txt --print-summary             --fail-under-line 95 --fail-under-function 95             || { grep -v ' 100%' session-coverage.txt; exit 1; }
+          gcovr --root . --filter src/session/ build \
+            --exclude-unreachable-branches --exclude-throw-branches --exclude-noncode-lines \
+            --exclude-branches-by-pattern '.*\b(new|delete|catch|dynamic_cast)\b.*' \
+            --txt session-coverage.txt --print-summary \
+            --fail-under-line 95 --fail-under-function 95 \
+            || { grep -v ' 100%' session-coverage.txt; exit 1; }
 
       # Only gcovr's report, with its exclusions: left to itself, the uploader also runs gcov
       # over the build and counts every compiler-generated line and branch.
