@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(OpenMVQt
-    VERSION 1.0.1
+    VERSION 1.1.0
     DESCRIPTION "Qt library for talking to OpenMV Cams over USB, serial and the network"
     HOMEPAGE_URL "https://github.com/openmv/openmv-qt"
     LANGUAGES CXX)

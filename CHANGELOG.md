@@ -6,43 +6,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 
+- `OpenMVQt::session` (`src/session`): a second library, the OpenMV IDE's own camera layer. It
+  puts the port on a thread of its own behind a non-blocking API (`OMVSession`: commands in as
+  slots, results out as signals), and also speaks the v1 protocol of cameras with firmware before
+  5.0.0. Moved from the IDE as it was and renamed (`OMVSession`, `OMVSerialThread`,
+  `OMVSerialPortInfo`, in `omv::session`), with its sources split by what each part does, the v1
+  protocol in `v1/`, and its long functions cut into named steps. No logic changes beyond the
+  fixes below.
 - Examples: `omvrun` (run a script and print its output: the place to start) and `omvview` (a
   window with the frame buffer and the script's output, on `OMVSession`). The README now leads
   with the examples, and `omv_camera.h` and `omv_session.h` say how to use what they declare.
 - `fakecam` (built with the tests): a simulated camera on a local TCP port, for trying the
   examples with no camera. CTest runs each example against it.
-- `OpenMVQt::session` (`src/session`): the OpenMV IDE's serial thread and I/O objects, moved here
-  as they were and renamed (`OMVSession`, `OMVSerialThread`, `OMVSerialPortInfo`, in
-  `omv::session`), with their sources split by what each part does and the old (v1) protocol in
-  `v1/`, and its long functions cut into named steps. No logic changes beyond the fixes below.
-- Tests for the session layer: it runs, with its real thread and queue, against simulated v1 and
-  v2 cameras (and a v1 bootloader) on a local TCP port. They cover every line of it that can run; what can't
-  (disabled commands, a retry loop compiled to one pass, macOS-only lines) is marked in the code
-  with the reason. CI gates its line and function coverage at 95%, alongside the protocol
-  library's gate.
 - `OMVPortFactory::setCreator()`: have the factory make ports of your own -- another transport, or
   a test's.
-- `OMVSerialPortInfo::availablePorts()` and `fromPortName()`, which the session now finds ports
-  with, and `setPortListSource()` and a constructor from plain values to put a list of your own
-  in the system's place.
+- `OMVSerialPortInfo::availablePorts()` and `fromPortName()`, which the session finds ports with,
+  and `setPortListSource()` and a constructor from plain values to put a list of your own in the
+  system's place.
+- Tests for the session layer: it runs, with its real thread and queue, against simulated v1 and
+  v2 cameras (and a v1 bootloader) on a local TCP port, through ports that fail on request. They
+  cover every line of it that can run; what can't (disabled commands, a retry loop compiled to one
+  pass, macOS-only lines) is marked in the code with the reason. CI gates its line and function
+  coverage at 95%, alongside the protocol library's gate.
 
 ### Fixed
 
 - A failed command's resync could nest without limit when the camera answered the sync but
   refused or lost everything after it, until the stack ran out. The nesting, which is what retries
   a lost capabilities packet, now stops at the retry count.
+- An `OMVCamera` destroyed while its port throws no longer passes the exception out of its
+  destructor (which ends the program); it lets go of the transport and carries on.
+
+In the session layer, against the code as it was in the OpenMV IDE:
+
 - The wait after each v1 command (1 ms; 2 ms on macOS) applies again. Its override was read
   without the "not set" default the other overrides have, so with no setting the wait was 0.
 - A v1 frame read in more than one piece (an MTU smaller than the frame) is put together; each
   piece used to discard the ones before it. No firmware implements `LEARN_MTU`, so this could not
   happen in the field.
-
-- An `OMVCamera` destroyed while its port throws no longer passes the exception out of its
-  destructor (which ends the program); it lets go of the transport and carries on.
 - A board-table entry without `boardVidPid` is skipped when the session looks a camera up by its
   USB IDs. It was indexed past its end.
+- It builds with MSVC: the v1 profiler record was packed with a GCC-only attribute.
 
 ### Changed
 
@@ -118,5 +126,6 @@ And:
   wrapped in the 16-bit length field), losing e.g. every raw 256x256 grayscale frame.
 - A bare ACK came back from a command as the bytes `true` instead of an empty payload.
 
+[1.1.0]: https://github.com/openmv/openmv-qt/releases/tag/v1.1.0
 [1.0.1]: https://github.com/openmv/openmv-qt/releases/tag/v1.0.1
 [1.0.0]: https://github.com/openmv/openmv-qt/releases/tag/v1.0.0
