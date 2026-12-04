@@ -40,6 +40,7 @@ public:
     QList<qsizetype> packetSizes;
 
     bool silent = false; // the bootloader has gone away
+    int holdStarts = 0;  // this many STARTs go unanswered, until one that is: then all are answered
 
     QByteArray feed(QByteArrayView in)
     {
@@ -56,6 +57,14 @@ public:
 
         switch (opcode) {
         case START:
+            if (holdStarts > 0) {
+                --holdStarts;
+                ++m_heldStarts;
+                break;
+            }
+            for (; m_heldStarts > 0; --m_heldStarts) {
+                put32(out, version);
+            }
             put32(out, version);
             break;
         case RESET:
@@ -99,6 +108,8 @@ public:
     }
 
 private:
+    int m_heldStarts = 0;
+
     static uint32_t le32(const char *p)
     {
         return uint32_t(uint8_t(p[0])) | (uint32_t(uint8_t(p[1])) << 8)

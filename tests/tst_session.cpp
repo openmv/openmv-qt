@@ -12,10 +12,13 @@
 #include "fakeserver.h"
 #include "fakev1bootloader.h"
 #include "fakev1device.h"
+#include "faultyport.h"
 #include "omv_constants.h"
 #include "omv_debug.h"
 #include "omv_image.h"
+#include "omv_serial_port_info.h"
 #include "omv_session.h"
+#include "omv_usb_ids.h"
 #include "testlog.h"
 
 #include <QtCore/QBuffer>
@@ -113,6 +116,50 @@ struct Rig
         return detected.wait(3000);
     }
 };
+
+// The usual settings with some of one protocol's changed, and perhaps another board table.
+QJsonDocument settingsWith(const QString &protocolName, const QJsonObject &changes,
+                           const QJsonArray &boards = QJsonArray())
+{
+    QJsonObject root = settings().object();
+    QJsonObject protocol = root.value(QStringLiteral("protocol")).toObject();
+    QJsonObject values = protocol.value(protocolName).toObject();
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        values[it.key()] = it.value();
+    }
+    protocol[protocolName] = values;
+    root[QStringLiteral("protocol")] = protocol;
+    if (!boards.isEmpty()) {
+        root[QStringLiteral("boards")] = boards;
+    }
+    return QJsonDocument(root);
+}
+
+// While one of these lives, every port the session makes is a FaultyPort (see faultyport.h).
+// Declare it before the rig, so that it outlives the session's thread.
+struct Faults
+{
+    Faults() { FaultyPort::install(); }
+    ~Faults() { FaultyPort::uninstall(); }
+    PortFaults *operator->() { return &portFaults(); }
+};
+
+// ...and the serial ports the session finds are the ones given here. Also declared before the rig.
+struct Ports
+{
+    ~Ports() { OMVSerialPortInfo::setPortListSource(nullptr); }
+    void set(const QList<OMVSerialPortInfo> &list)
+    {
+        OMVSerialPortInfo::setPortListSource([list] { return list; });
+    }
+};
+
+// A server's name as a serial port the bootloader search will take: on macOS it only looks at
+// the "cu" ports.
+QString bootloaderName(const FakeServer &server)
+{
+    return QStringLiteral("cu.bootloader:127.0.0.1:%1").arg(server.port());
+}
 
 using V1 = Rig<FakeV1Device>;
 using V2 = Rig<FakeDevice>;
@@ -1767,6 +1814,519 @@ private slots:
         QVERIFY(run(r.io, [](OMVSession *s) { s->getAttribute(ATTR_CONTRAST); })); // the inline form
         QVERIFY(lines.join(QString()).contains(QStringLiteral("ATTR_READ")));
         OMVSerialThread::setDebugLevel(0);
+    }
+
+    // ---- ports that misbehave, and ports with USB IDs ---------------------------------------
+
+    void opensOnTheSecondTry_data()
+    {
+        QTest::addColumn<QString>("failing");
+        QTest::newRow("baud rate") << QStringLiteral("baud");
+        QTest::newRow("open") << QStringLiteral("open");
+        QTest::newRow("DTR") << QStringLiteral("dtr");
+    }
+
+    // A port that won't open at the first baud rate is made again and tried at the second.
+    void opensOnTheSecondTry()
+    {
+        QFETCH(QString, failing);
+        Faults f;
+        V2 r;
+        std::atomic<int> &fault = (failing == QStringLiteral("baud")) ? f->failBaud
+                                : (failing == QStringLiteral("open")) ? f->failOpen : f->failDtr;
+        fault = 1;
+        QVERIFY(r.open());
+        QCOMPARE(f->made.load(), 2);
+
+        fault = 2;
+        QVERIFY(!r.open());
+        QCOMPARE(f->made.load(), 4);
+    }
+
+    // An Arduino board that resets into its bootloader when its port is opened at 1200 baud is
+    // opened at 1200 baud.
+    void touchToResetPortsOpenAtTheirBaudRate()
+    {
+        QJsonObject arduino;
+        arduino[QStringLiteral("boardVidPid")] = QStringLiteral("2341:005B");
+        arduino[QStringLiteral("boardPidMask")] = QStringLiteral("00FF");
+        arduino[QStringLiteral("bootloaderType")] = QStringLiteral("arduino_dfu");
+        QJsonObject bootloaderSettings;
+        bootloaderSettings[QStringLiteral("touchToResetPids")] = QJsonArray({QStringLiteral("005B")});
+        arduino[QStringLiteral("bootloaderSettings")] = bootloaderSettings;
+
+        Faults f;
+        Ports ports;
+        V1 r{settingsWith(QStringLiteral("v1"), QJsonObject(), QJsonArray({arduino}))};
+        ports.set({OMVSerialPortInfo(r.server.portName(), 0x2341, 0x005B)});
+        QVERIFY(r.open());
+        QCOMPARE(f->lastBaud.load(), 1200);
+
+        ports.set({OMVSerialPortInfo(r.server.portName(), 0x2341, 0x0070)});
+        QVERIFY(r.open());
+        QVERIFY(f->lastBaud.load() != 1200);
+    }
+
+    void v2LinkSettingsFollowThePort_data()
+    {
+        QTest::addColumn<int>("vid");
+        QTest::addColumn<int>("pid");
+        QTest::addColumn<bool>("unreliable");
+        QTest::addColumn<bool>("halfDuplex");
+        QTest::addColumn<bool>("ack");
+        QTest::addColumn<bool>("events");
+        QTest::newRow("a known camera on USB") << 0x37C5 << 0x1206 << true << true << false << true;
+        QTest::newRow("an unknown USB device") << 0x1234 << 0x5678 << true << false << true << true;
+        QTest::newRow("a reliable link") << -1 << -1 << false << false << false << true;
+        QTest::newRow("an unreliable link") << -1 << -1 << true << false << true << true;
+        QTest::newRow("a half-duplex link") << -1 << -1 << false << true << false << false;
+    }
+
+    // ACKs are for links that need them -- not a known OpenMV Cam on USB, whatever the port says
+    // of itself -- and events for links that can carry them.
+    void v2LinkSettingsFollowThePort()
+    {
+        QFETCH(int, vid);
+        QFETCH(int, pid);
+        QFETCH(bool, unreliable);
+        QFETCH(bool, halfDuplex);
+        QFETCH(bool, ack);
+        QFETCH(bool, events);
+        Faults f;
+        V2 r;
+        f->vid = vid;
+        f->pid = pid;
+        f->unreliable = unreliable;
+        f->halfDuplex = halfDuplex;
+        QVERIFY(r.connect());
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(5000));
+        QCOMPARE(version.at(0), QVariantList({6, 0, 0}));
+        QCOMPARE(r.dev.ack, ack);
+        QCOMPARE(r.dev.events, events);
+    }
+
+    void v2ArchStringFromThePortsIds_data()
+    {
+        QTest::addColumn<int>("pid");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("a board in the table") << 0xABD1 << QStringLiteral("OPENMV4 [M7:111111112222222233333333]");
+        QTest::newRow("no such board") << 0x0001 << QString();
+    }
+
+    // When the IDs the camera reports aren't in the board table, the port's are looked up.
+    void v2ArchStringFromThePortsIds()
+    {
+        QFETCH(int, pid);
+        QFETCH(QString, expected);
+        QJsonObject board;
+        board[QStringLiteral("boardVidPid")] = QStringLiteral("1209:ABD1");
+        board[QStringLiteral("boardPidMask")] = QStringLiteral("FFFF");
+        board[QStringLiteral("boardArchString")] = QStringLiteral("OPENMV4");
+        board[QStringLiteral("boardType")] = QStringLiteral("M7");
+
+        Faults f;
+        V2 r{settingsWith(QStringLiteral("v2"), QJsonObject(), QJsonArray({board}))};
+        f->vid = 0x1209;
+        f->pid = pid;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        QSignalSpy got(r.io, &OMVSession::archString);
+        r.io->getArchString();
+        QVERIFY(got.wait(3000));
+        QCOMPARE(got.at(0).at(0).toString(), expected);
+    }
+
+    void v2SurvivesAPortThatThrows_data()
+    {
+        QTest::addColumn<bool>("connected");
+        QTest::addColumn<bool>("onWrite");
+        QTest::addColumn<Command>("command");
+        auto row = [](const char *name, bool connected, bool onWrite, Command c) {
+            QTest::newRow(name) << connected << onWrite << c;
+        };
+        row("connecting", false, true, [](OMVSession *s) { s->getFirmwareVersion(); });
+        row("channels", true, true, [](OMVSession *s) { s->readChannels(); });
+        row("reset", true, true, [](OMVSession *s) { s->sysReset(false); });
+        row("reset to the bootloader", true, true, [](OMVSession *s) { s->sysReset(true); });
+        row("state", true, true, [](OMVSession *s) { s->getState(); });
+        row("script running", true, true, [](OMVSession *s) { s->getScriptRunning(); });
+        row("frame", true, true, [](OMVSession *s) { s->frameSizeDump(); });
+        row("print output", true, true, [](OMVSession *s) { s->getTxBuffer(); });
+        row("arch string", true, false, [](OMVSession *s) { s->getArchString(); });
+    }
+
+    // Whatever a port throws ends the command as a failure; it never escapes the serial thread.
+    void v2SurvivesAPortThatThrows()
+    {
+        QFETCH(bool, connected);
+        QFETCH(bool, onWrite);
+        QFETCH(Command, command);
+        QJsonObject board; // not the fake camera's: its arch string needs the port's IDs
+        board[QStringLiteral("boardVidPid")] = QStringLiteral("1209:ABD1");
+        board[QStringLiteral("boardPidMask")] = QStringLiteral("FFFF");
+
+        Faults f;
+        V2 r{settingsWith(QStringLiteral("v2"), QJsonObject(), QJsonArray({board}))};
+        f->halfDuplex = true; // no events: the camera is asked for its state every time
+        r.dev.addChannel(5, "data", FakeDevice::READ | FakeDevice::DYNAMIC).data = "x";
+        QVERIFY(r.connect());
+        if (connected) {
+            QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        }
+        (onWrite ? f->throwOnWrite : f->throwOnVidPid) = true;
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        f->throwOnWrite = false;
+        f->throwOnVidPid = false;
+
+        // The session is still there to be closed.
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        r.io->close();
+        QVERIFY(closed.wait(3000));
+    }
+
+    void v2IdlePollSurvivesAPortThatThrows()
+    {
+        Faults f;
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        f->throwOnRead = true;
+        QTest::qWait(50); // the idle poll runs every millisecond
+        f->throwOnRead = false;
+
+        QSignalSpy version(r.io, &OMVSession::firmwareVersion);
+        r.io->getFirmwareVersion();
+        QVERIFY(version.wait(3000));
+        QCOMPARE(version.at(0), QVariantList({6, 0, 0}));
+    }
+
+    void v2CloseSurvivesAPortThatThrows()
+    {
+        Faults f;
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        f->throwOnFlush = 1;
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        r.io->close();
+        QVERIFY(closed.wait(3000));
+        QVERIFY(!r.io->v2ProtocolEnabled());
+    }
+
+    // Resetting a v2 camera into its bootloader fails: the search for the bootloader starts anyway.
+    void bootloaderSearchStartsThoughTheResetThrows()
+    {
+        Faults f;
+        V2 r;
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getFirmwareVersion(); }));
+        f->throwOnWrite = true;
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QString());
+        QTest::qWait(100);
+        QCOMPARE(started.size(), 0); // searching
+        QVERIFY(!r.dev.bootRequested);
+        emit r.thread->bootloaderStop();
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), false);
+    }
+
+    void v1WritesThatFail_data()
+    {
+        QTest::addColumn<bool>("stuck");
+        QTest::newRow("cut short") << false;
+        QTest::newRow("never drains") << true;
+    }
+
+    // A write the port doesn't take whole, or doesn't send in time, costs the port: the command
+    // fails, and so does the next.
+    void v1WritesThatFail()
+    {
+        QFETCH(bool, stuck);
+        QJsonObject changes;
+        changes[QStringLiteral("overrideWriteTimeout")] = 50;
+        Faults f;
+        V1 r{settingsWith(QStringLiteral("v1"), changes)};
+        QVERIFY(r.connect());
+        (stuck ? f->stuckWrites : f->shortWrites) = 1;
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getScriptRunning(); }));
+        QVERIFY(r.io->getTimeout());
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getScriptRunning(); }));
+        QVERIFY(r.io->getTimeout());
+        QCOMPARE(f->made.load(), 1); // not reopened
+    }
+
+    void v1WritesThatDrainSlowly()
+    {
+        Faults f;
+        V1 r;
+        QVERIFY(r.connect());
+        f->slowDrain = 4;
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        r.io->getScriptRunning();
+        QVERIFY(running.wait(3000));
+        QVERIFY(!r.io->getTimeout());
+        QCOMPARE(f->slowDrain.load(), 0);
+    }
+
+    void v1LearningTheMtuStopsWhenAWriteFails()
+    {
+        Faults f;
+        V1 r;
+        QVERIFY(r.connect());
+        f->shortWrites = 1;
+        QSignalSpy learned(r.io, &OMVSession::learnedMTU);
+        r.io->learnMTU();
+        QVERIFY(learned.wait(5000));
+        QCOMPARE(learned.at(0).at(0).toBool(), false);
+        QCOMPARE(r.dev.opcodes.count(uint8_t(0x84)), 0);
+    }
+
+    // ---- the search for the v1 bootloader's port ------------------------------------------
+
+    void bootloaderSearchFindsTheBootloader_data()
+    {
+        QTest::addColumn<QString>("serialNumber");
+        QTest::addColumn<bool>("highSpeed");
+        QTest::newRow("high speed") << QStringLiteral("000000000010") << true;
+        QTest::newRow("full speed") << QStringLiteral("000000000011") << false;
+    }
+
+    // The bootloader is the port with OpenMV's USB IDs and one of two serial numbers, which also
+    // tell its USB speed. Once it answers the start request its port is the session's.
+    void bootloaderSearchFindsTheBootloader()
+    {
+        QFETCH(QString, serialNumber);
+        QFETCH(bool, highSpeed);
+        Ports ports;
+        Bootloader r;
+        ports.set({OMVSerialPortInfo(QStringLiteral("cu.other-vid"), 0x1234, OPENMVCAM_PID, serialNumber),
+                   OMVSerialPortInfo(QStringLiteral("cu.other-pid"), OPENMVCAM_VID, 0x1234, serialNumber),
+                   OMVSerialPortInfo(QStringLiteral("cu.a-camera"), OPENMVCAM_VID, OPENMVCAM_PID,
+                                     QStringLiteral("386B33503432")),
+                   OMVSerialPortInfo(bootloaderName(r.server), OPENMVCAM_VID, OPENMVCAM_PID, serialNumber)});
+
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QString());
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0), QVariantList({true, int(V2_BOOTLDR), highSpeed}));
+        QCOMPARE(r.dev.opcodes, QList<uint32_t>({FakeV1Bootloader::START}));
+
+        QSignalSpy query(r.io, &OMVSession::bootloaderQueryDone);
+        r.io->bootloaderQuery();
+        QVERIFY(query.wait(3000));
+        QCOMPARE(query.at(0), QVariantList({1, 4, 11}));
+    }
+
+    void bootloaderSearchPrefersTheSelectedPort_data()
+    {
+        QTest::addColumn<bool>("selectSecond");
+        QTest::newRow("the selected port") << true;
+        QTest::newRow("the first, when the selected one isn't a bootloader") << false;
+    }
+
+    void bootloaderSearchPrefersTheSelectedPort()
+    {
+        QFETCH(bool, selectSecond);
+        Ports ports;
+        Bootloader a, b;
+        ports.set({OMVSerialPortInfo(bootloaderName(a.server), OPENMVCAM_VID, OPENMVCAM_PID, QStringLiteral("000000000010")),
+                   OMVSerialPortInfo(bootloaderName(b.server), OPENMVCAM_VID, OPENMVCAM_PID, QStringLiteral("000000000010"))});
+
+        QSignalSpy started(a.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit a.thread->bootloaderStart(selectSecond ? bootloaderName(b.server) : QStringLiteral("cu.not-listed"));
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), true);
+        QTest::qWait(30);
+        QCOMPARE(a.dev.opcodes.size(), selectSecond ? 0 : 1);
+        QCOMPARE(b.dev.opcodes.size(), selectSecond ? 1 : 0);
+    }
+
+    // A bootloader slow to answer is asked again when the link stalls; it then owes an answer to
+    // each request, and all of them are waited for.
+    void bootloaderSearchAsksAgainOnAStall()
+    {
+        QJsonObject changes;
+        changes[QStringLiteral("overrideBootloaderReadStallTimeout")] = 50;
+        Ports ports;
+        Bootloader r{settingsWith(QStringLiteral("v1"), changes)};
+        r.dev.holdStarts = 1;
+        ports.set({OMVSerialPortInfo(bootloaderName(r.server), OPENMVCAM_VID, OPENMVCAM_PID, QStringLiteral("000000000010"))});
+
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QString());
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0), QVariantList({true, int(V2_BOOTLDR), true}));
+        QCOMPARE(r.dev.opcodes, QList<uint32_t>({FakeV1Bootloader::START, FakeV1Bootloader::START}));
+    }
+
+    void bootloaderSearchOpensOnTheSecondTry_data() { opensOnTheSecondTry_data(); }
+
+    void bootloaderSearchOpensOnTheSecondTry()
+    {
+        QFETCH(QString, failing);
+        Faults f;
+        Ports ports;
+        Bootloader r;
+        ports.set({OMVSerialPortInfo(bootloaderName(r.server), OPENMVCAM_VID, OPENMVCAM_PID, QStringLiteral("000000000010"))});
+        std::atomic<int> &fault = (failing == QStringLiteral("baud")) ? f->failBaud
+                                : (failing == QStringLiteral("open")) ? f->failOpen : f->failDtr;
+        fault = 1;
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QString());
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), true);
+        QCOMPARE(f->made.load(), 2);
+    }
+
+    void bootloaderSearchGoesOnAfterAFailure_data()
+    {
+        QTest::addColumn<QString>("failure");
+        for (const char *failure : {"an unknown version", "no answer", "the request can't be written",
+                                    "the repeated request can't be written", "the port won't open"}) {
+            QTest::newRow(failure) << QString::fromLatin1(failure);
+        }
+    }
+
+    // A port that turns out not to be a working bootloader is let go of, and the search goes on
+    // until it is stopped.
+    void bootloaderSearchGoesOnAfterAFailure()
+    {
+        QFETCH(QString, failure);
+        QJsonObject changes;
+        changes[QStringLiteral("overrideBootloaderReadTimeout")] = 150;
+        changes[QStringLiteral("overrideBootloaderReadStallTimeout")] = 50;
+        Faults f;
+        Ports ports;
+        Bootloader r{settingsWith(QStringLiteral("v1"), changes)};
+        if (failure == QStringLiteral("an unknown version")) {
+            r.dev.version = 0x12345678;
+        } else if (failure == QStringLiteral("no answer")) {
+            r.dev.silent = true;
+        } else if (failure == QStringLiteral("the request can't be written")) {
+            f->shortWrites = 1000000;
+        } else if (failure == QStringLiteral("the repeated request can't be written")) {
+            r.dev.holdStarts = 1000000;
+            f->goodWrites = 1;
+            f->shortWrites = 1000000;
+        } else {
+            f->failBaud = 1000000;
+        }
+        ports.set({OMVSerialPortInfo(bootloaderName(r.server), OPENMVCAM_VID, OPENMVCAM_PID, QStringLiteral("000000000010"))});
+
+        QSignalSpy started(r.thread, &OMVSerialThread::bootloaderStartResponse);
+        emit r.thread->bootloaderStart(QString());
+        QTest::qWait(400);
+        QCOMPARE(started.size(), 0); // still searching
+        QVERIFY(f->made.load() > 1);
+
+        emit r.thread->bootloaderStop();
+        QVERIFY(started.wait(5000));
+        QCOMPARE(started.at(0).at(0).toBool(), false);
+    }
+
+    // ---- the rest ---------------------------------------------------------------------------
+
+    // Bytes that are not a v2 packet -- text, even with the sync word in it -- waiting on the port
+    // when the probe starts are thrown away.
+    void probeDrainsWhatIsNotAV2Packet()
+    {
+        V1 r;
+        QVERIFY(r.open());
+        r.server.send(QByteArray("print output from before\r\n") + QByteArray::fromHex("aad5") + QByteArray(16, 'y'));
+        QTest::qWait(50);
+        QSignalSpy detected(r.io, &OMVSession::protocolVersionDone);
+        r.io->checkProtocolVerison(false);
+        QVERIFY(detected.wait(3000));
+        QVERIFY(!r.io->v2ProtocolEnabled());
+    }
+
+    void probeLogsThatItSawAV2Camera()
+    {
+        QStringList lines;
+        enableTestLogging(true);
+        OMVDebug::setSink([&lines](const QString &l) { lines.append(l); });
+        OMVSerialThread::setDebugLevel(1);
+        {
+            V2 r;
+            QVERIFY(r.open());
+            QByteArray event;
+            r.camera([&event](FakeDevice &d) { event = d.emitEvent(FakeDevice::STDOUT, 0xFFFF); });
+            r.server.send(event);
+            QTest::qWait(50);
+            QSignalSpy detected(r.io, &OMVSession::protocolVersionDone);
+            r.io->checkProtocolVerison(false);
+            QVERIFY(detected.wait(3000));
+            QVERIFY(r.io->v2ProtocolEnabled());
+        }
+        OMVSerialThread::setDebugLevel(0);
+        QVERIFY(lines.join(QString()).contains(QStringLiteral("skipping the V1/V2 probe write")));
+    }
+
+    void v1CloseFlushesAPartialLine()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.text = "partial"; });
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getTxBuffer(); }));
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QSignalSpy closed(r.io, &OMVSession::closeResponse);
+        r.io->close();
+        QVERIFY(closed.wait(3000));
+        QCOMPARE(printed.size(), 1);
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
+    }
+
+    // The state reply's size depends on what is known of the camera. A reply sized for what was
+    // known when it was asked for, arriving after that changed, is dropped -- but a held partial
+    // line is still printed.
+    void v1StateReplyOfAnotherSize()
+    {
+        V1 r;
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.text = "partial"; });
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getTxBuffer(); }));
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QSignalSpy running(r.io, &OMVSession::scriptRunning);
+        QVERIFY(run(r.io, [](OMVSession *s) {
+            s->getState();
+            s->setGetStateVariableSize(true);
+            s->setHighSpeed(true);
+        }));
+        QCOMPARE(running.size(), 0);
+        QCOMPARE(printed.size(), 1);
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
+    }
+
+    // A held partial line is printed when the read of the text after it fails.
+    void v1PrintReadFailsWithALineHeld()
+    {
+        QJsonObject changes;
+        changes[QStringLiteral("overrideReadStallTimeout")] = 100000; // fail, don't settle for less
+        V1 r{settingsWith(QStringLiteral("v1"), changes)};
+        QVERIFY(r.connect());
+        r.camera([](FakeV1Device &d) { d.text = "partial"; });
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getTxBuffer(); }));
+        r.camera([](FakeV1Device &d) { d.text = "more\n"; d.silenceOn = 0x8F; });
+        QSignalSpy printed(r.io, &OMVSession::printData);
+        QVERIFY(run(r.io, [](OMVSession *s) { s->getTxBuffer(); }));
+        QVERIFY(r.io->getTimeout());
+        QCOMPARE(printed.size(), 1);
+        QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
+    }
+
+    // A v2 camera has no MTU to learn.
+    void v2HasNoMtuToLearn()
+    {
+        V2 r;
+        QVERIFY(r.connect());
+        QSignalSpy learned(r.io, &OMVSession::learnedMTU);
+        r.io->learnMTU();
+        QVERIFY(learned.wait(3000));
+        QCOMPARE(learned.at(0).at(0).toBool(), true);
     }
 };
 
