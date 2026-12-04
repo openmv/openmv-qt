@@ -70,10 +70,8 @@ QStringList OMVSerialThreadWorker::bootloaderPortNames()
 {
     QStringList stringList;
 
-    for(const QSerialPortInfo &raw_port : QSerialPortInfo::availablePorts())
+    for(const OMVSerialPortInfo &port : OMVSerialPortInfo::availablePorts())
     {
-        OMVSerialPortInfo port(raw_port);
-
         if(port.hasVendorIdentifier() && (port.vendorIdentifier() == OPENMVCAM_VID)
         && port.hasProductIdentifier() && (port.productIdentifier() == OPENMVCAM_PID)
         && ((port.serialNumber() == QStringLiteral("000000000010")) ||
@@ -127,7 +125,7 @@ void OMVSerialThreadWorker::openBootloaderPort(const QString &portName)
 // drops the port and returns false.
 bool OMVSerialThreadWorker::startBootloader(int bootloader_write_timeout, int bootloader_read_timeout, int bootloader_read_stall_timeout)
 {
-    bool hs = OMVSerialPortInfo(QSerialPortInfo(m_port->portName())).serialNumber() == QStringLiteral("000000000010");
+    bool hs = OMVSerialPortInfo::fromPortName(m_port->portName()).serialNumber() == QStringLiteral("000000000010");
 
     QByteArray buffer;
     serializeLong(buffer, __BOOTLDR_START);

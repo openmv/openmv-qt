@@ -29,9 +29,75 @@ void OMVSerialPortInfo::setLinuxHooks(QMutex *busy, const LsusbFunction &lsusb)
     lsusbFunction() = lsusb;
 }
 
+// Where the ports come from, when it isn't the system (see the header).
+static OMVSerialPortInfo::PortListFunction &portListFunction()
+{
+    static OMVSerialPortInfo::PortListFunction function;
+    return function;
+}
+
+static QString &sysfsTtyPath()
+{
+    static QString path = QStringLiteral("/sys/class/tty/");
+    return path;
+}
+
+void OMVSerialPortInfo::setPortListSource(const PortListFunction &ports, const QString &sysfsTty)
+{
+    portListFunction() = ports;
+    sysfsTtyPath() = sysfsTty.isEmpty() ? QStringLiteral("/sys/class/tty/") : sysfsTty;
+}
+
+QList<OMVSerialPortInfo> OMVSerialPortInfo::availablePorts()
+{
+    if(portListFunction()) return portListFunction()();
+
+    QList<OMVSerialPortInfo> list;
+
+    for(const QSerialPortInfo &raw_port : QSerialPortInfo::availablePorts())
+    {
+        list.append(OMVSerialPortInfo(raw_port)); // GCOVR_EXCL_LINE: needs a serial port present
+    }
+
+    return list;
+}
+
+OMVSerialPortInfo OMVSerialPortInfo::fromPortName(const QString &portName)
+{
+    if(portListFunction())
+    {
+        for(const OMVSerialPortInfo &port : portListFunction()())
+        {
+            if(port.portName() == portName) return port;
+        }
+
+        return OMVSerialPortInfo();
+    }
+
+    return OMVSerialPortInfo(QSerialPortInfo(portName));
+}
+
+OMVSerialPortInfo::OMVSerialPortInfo(const QString &portName, quint16 vendorIdentifier, quint16 productIdentifier,
+                                     const QString &serialNumber, const QString &manufacturer,
+                                     const QString &description)
+{
+    m_portName = portName;
+    m_isNull = false;
+    m_description = description;
+    m_hasProductIdentifier = true;
+    m_hasVendorIdentifier = true;
+    m_manufacturer = manufacturer;
+    m_productIdentifier = productIdentifier;
+    m_serialNumber = serialNumber;
+    m_vendorIdentifier = vendorIdentifier;
+
+    fixUpOnLinux();
+}
+
 OMVSerialPortInfo::OMVSerialPortInfo()
 {
     m_info = QSerialPortInfo();
+    m_portName = m_info.portName();
     m_isNull = m_info.isNull();
     m_description = m_info.description();
     m_hasProductIdentifier = m_info.hasProductIdentifier();
@@ -46,6 +112,7 @@ OMVSerialPortInfo::OMVSerialPortInfo()
 OMVSerialPortInfo::OMVSerialPortInfo(const QSerialPortInfo &info)
 {
     m_info = info;
+    m_portName = info.portName();
     m_isNull = info.isNull();
     m_description = info.description();
     m_hasProductIdentifier = info.hasProductIdentifier();
@@ -58,6 +125,11 @@ OMVSerialPortInfo::OMVSerialPortInfo(const QSerialPortInfo &info)
 
     if (m_isNull) return;
 
+    fixUpOnLinux(); // GCOVR_EXCL_LINE: needs a serial port present
+}
+
+void OMVSerialPortInfo::fixUpOnLinux()
+{
     // The purpose of this class is to work around an issue in QSerialPortInfo
     // where it returns the PID/VID of the USB HUB the serial port is attached
     // to instead of the PID/VID of the serial port itself on linux...
@@ -65,7 +137,7 @@ OMVSerialPortInfo::OMVSerialPortInfo(const QSerialPortInfo &info)
 #ifdef Q_OS_LINUX
     if(busyMutex() && !busyMutex()->try_lock()) return;
 
-    QFile file(QStringLiteral("/sys/class/tty/") + info.portName() + "/device/uevent");
+    QFile file(sysfsTtyPath() + m_portName + "/device/uevent");
 
     if(file.open(QIODevice::ReadOnly))
     {
@@ -116,7 +188,7 @@ OMVSerialPortInfo::OMVSerialPortInfo(const QSerialPortInfo &info)
         }
     }
 
-    if(m_systemLocation.isEmpty()) m_systemLocation = QStringLiteral("/dev/") + info.portName();
+    if(m_systemLocation.isEmpty()) m_systemLocation = QStringLiteral("/dev/") + m_portName;
 
     if(busyMutex()) busyMutex()->unlock();
 #endif

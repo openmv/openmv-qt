@@ -208,7 +208,7 @@ void OMVSerialThreadWorker::open(const QString &portName) {
     // QSerialPort is buggy unless this is set.
     m_port->setReadBufferSize(READ_BUFFER_SIZE);
 
-    OMVSerialPortInfo arduinoPort(QSerialPortInfo(m_port->portName()));
+    OMVSerialPortInfo arduinoPort = OMVSerialPortInfo::fromPortName(m_port->portName());
 
     int baudRate = OPENMVCAM_BAUD_RATE;
     int baudRate2 = OPENMVCAM_BAUD_RATE_2;
