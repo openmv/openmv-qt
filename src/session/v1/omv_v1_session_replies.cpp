@@ -378,7 +378,9 @@ void OMVSession::doUsbdbgProfileSizeCpl(QByteArray &data)
 
 void OMVSession::doUsbdbgProfileDumpCpl(QByteArray &data)
 {
-    typedef struct __attribute__((packed)) profile_record_raw {
+    // Packed, by the pragma every compiler has (GCC's attribute isn't MSVC's).
+#pragma pack(push, 1)
+    typedef struct profile_record_raw {
         uint32_t address;
         uint32_t caller;
         uint32_t call_count;
@@ -389,6 +391,7 @@ void OMVSession::doUsbdbgProfileDumpCpl(QByteArray &data)
         uint64_t events[];
         // uint32_t spacing
     } profile_record_raw_t;
+#pragma pack(pop)
 
     QList<profile_record_t> records;
 
