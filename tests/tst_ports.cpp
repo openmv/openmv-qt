@@ -69,6 +69,30 @@ private slots:
         delete port;
     }
 
+    // An application (or a test) can make the ports itself; where it declines, the usual one is made.
+    void factoryCreatorHook()
+    {
+        QStringList asked;
+        OMVPortFactory::setCreator([&asked](const QString &name, QObject *parent) -> OMVPort * {
+            asked.append(name);
+            return name.startsWith(QStringLiteral("mine")) ? new OMVNetworkPort(QStringLiteral("made:1.2.3.4:5"), parent)
+                                                           : nullptr;
+        });
+        OMVPort *mine = OMVPortFactory::createPort(QStringLiteral("mine:1.2.3.4:5"));
+        QCOMPARE(mine->portName(), QStringLiteral("made:1.2.3.4:5"));
+        delete mine;
+        OMVPort *usual = OMVPortFactory::createPort(QStringLiteral("other:1.2.3.4:5"));
+        QCOMPARE(usual->portName(), QStringLiteral("other:1.2.3.4:5"));
+        delete usual;
+        QCOMPARE(asked, QStringList({QStringLiteral("mine:1.2.3.4:5"), QStringLiteral("other:1.2.3.4:5")}));
+
+        OMVPortFactory::setCreator(nullptr);
+        OMVPort *plain = OMVPortFactory::createPort(QStringLiteral("mine:1.2.3.4:5"));
+        QCOMPARE(plain->portName(), QStringLiteral("mine:1.2.3.4:5"));
+        delete plain;
+        QCOMPARE(asked.size(), 2);
+    }
+
     void initTestCase()
     {
         enableTestLogging();

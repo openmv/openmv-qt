@@ -14,6 +14,8 @@
 #include <QtSerialPort/QSerialPort>
 #include <QtSerialPort/QSerialPortInfo>
 
+#include <functional>
+
 namespace omv {
 
 typedef enum OMVPortType {
@@ -149,7 +151,19 @@ private:
 class OMVPortFactory
 {
 public:
+    // Replace how ports are made: for a transport of the application's own, or for tests. The
+    // function returns a new port for the name, or null to have the usual one made. A null
+    // function restores the default. Set it before any port is made, not while one is in use.
+    using Creator = std::function<OMVPort *(const QString &name, QObject *parent)>;
+    static void setCreator(const Creator &function) { creator() = function; }
+
     static OMVPort *createPort(const QString &name, QObject *parent = nullptr) {
+        if(creator()) {
+            if(OMVPort *port = creator()(name, parent)) {
+                return port;
+            }
+        }
+
         if(!QSerialPortInfo(name).isNull()) {
             return new OMVSerialPort(name, parent); // GCOVR_EXCL_LINE: needs a serial port present
         } else {
@@ -157,6 +171,11 @@ public:
             // mDNS.
             return new OMVNetworkPort(name, parent);
         }
+    }
+private:
+    static Creator &creator() {
+        static Creator function; // GCOVR_EXCL_BR_LINE: the compiler's once-only guard
+        return function;
     }
 };
 
