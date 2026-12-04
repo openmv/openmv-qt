@@ -53,6 +53,7 @@ void OMVSession::commandTimedOut()
                 emit frameBufferEmpty(true);
                 break;
             }
+            // GCOVR_EXCL_START: the frame dump's unlock step is commented out (see doUsbdbgFrameDumpCpl): nothing queues this
             case USBDBG_FRAME_DUMP_UNLOCK_CPL:
             {
                 m_frameSizeW = int();
@@ -62,6 +63,7 @@ void OMVSession::commandTimedOut()
                 emit frameBufferEmpty(true);
                 break;
             }
+            // GCOVR_EXCL_STOP
             case USBDBG_ARCH_STR_CPL:
             {
                 emit archString(QString());
@@ -157,6 +159,7 @@ void OMVSession::commandTimedOut()
                 emit fbEnableDone();
                 break;
             }
+            // GCOVR_EXCL_START: v1 jpegEnable() is commented out (see omv_session_commands.cpp): nothing queues this
             case USBDBG_JPEG_ENABLE_CPL:
             {
                 emit jpegEnableDone();
@@ -171,6 +174,7 @@ void OMVSession::commandTimedOut()
                 emit jpegEnableDone();
                 break;
             }
+            // GCOVR_EXCL_STOP
             case USBDBG_TX_BUF_LEN_CPL:
             {
                 if(m_lineBuffer.size())

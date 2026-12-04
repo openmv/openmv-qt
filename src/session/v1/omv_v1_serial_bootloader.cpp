@@ -83,7 +83,9 @@ QStringList OMVSerialThreadWorker::bootloaderPortNames()
 
     if(isMacHost())
     {
+        // GCOVR_EXCL_START: macOS only (the macOS CI job runs it; coverage is measured on Linux)
         stringList = stringList.filter(QStringLiteral("cu"), Qt::CaseInsensitive);
+        // GCOVR_EXCL_STOP
     }
 
     return stringList;
@@ -94,7 +96,9 @@ void OMVSerialThreadWorker::openBootloaderPort(const QString &portName)
 {
     if(Q_UNLIKELY(m_port))
     {
+        // GCOVR_EXCL_START: the port was let go of before the search started
         delete m_port;
+        // GCOVR_EXCL_STOP
     }
 
     m_port = OMVPortFactory::createPort(portName, this);

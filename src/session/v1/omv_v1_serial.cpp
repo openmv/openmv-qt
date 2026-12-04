@@ -46,10 +46,10 @@ static const char *v1CmdName(int op)
     case __USBDBG_FRAME_SIZE:      return "FRAME_SIZE";
     case __USBDBG_FRAME_DUMP:      return "FRAME_DUMP";
     case __USBDBG_ARCH_STR:        return "ARCH_STR";
-    case __USBDBG_LEARN_MTU:       return "LEARN_MTU";
+    case __USBDBG_LEARN_MTU:       return "LEARN_MTU";      // GCOVR_EXCL_LINE: sent by learnMTU(), which has its own log
     case __USBDBG_SCRIPT_EXEC:     return "SCRIPT_EXEC";
     case __USBDBG_SCRIPT_STOP:     return "SCRIPT_STOP";
-    case __USBDBG_SCRIPT_SAVE:     return "SCRIPT_SAVE";
+    case __USBDBG_SCRIPT_SAVE:     return "SCRIPT_SAVE";    // GCOVR_EXCL_LINE: the session has no command that sends it
     case __USBDBG_SCRIPT_RUNNING:  return "SCRIPT_RUNNING";
     case __USBDBG_TEMPLATE_SAVE:   return "TEMPLATE_SAVE";
     case __USBDBG_DESCRIPTOR_SAVE: return "DESCRIPTOR_SAVE";
@@ -115,6 +115,7 @@ void OMVSerialThreadWorker::write(const QByteArray &data, int startWait, int sto
         {
             if(!m_port)
             {
+                // GCOVR_EXCL_START: WRITE_LOOPS is 1 (retries are disabled), so the port is never gone at the top of the loop
                 m_port = OMVPortFactory::createPort(portName, this);
                 // QSerialPort is buggy unless this is set.
                 m_port->setReadBufferSize(READ_BUFFER_SIZE);
@@ -136,6 +137,7 @@ void OMVSerialThreadWorker::write(const QByteArray &data, int startWait, int sto
                         m_port = Q_NULLPTR;
                     }
                 }
+                // GCOVR_EXCL_STOP
             }
 
             if(m_port)

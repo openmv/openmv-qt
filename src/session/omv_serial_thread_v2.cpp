@@ -58,15 +58,19 @@ void OMVSerialThreadWorker::getSystemInfo() {
         QVariantMap info = m_camera->cachedSystemInfo();
 
         if (info.isEmpty()) {
+            // GCOVR_EXCL_START: OMVCamera::connect() fails unless it caches the system info, so it is never empty here
             m_camera->systemInfo(); // caches
             info = m_camera->cachedSystemInfo();
+            // GCOVR_EXCL_STOP
         }
 
         emit systemInfo(false, false, info);
     } catch (...) {
         // A background poll must never take the connection down; the error
         // flag makes the GUI thread ignore this reply.
+        // GCOVR_EXCL_START: only the systemInfo() call above can throw, and it is never made
         emit systemInfo(false, true, QVariantMap());
+        // GCOVR_EXCL_STOP
     }
 }
 
@@ -134,7 +138,9 @@ void OMVSerialThreadWorker::getFirmwareVersion() {
         if (v.size() == 3) {
             emit firmwareVersion(false, v.at(0).toInt(), v.at(1).toInt(), v.at(2).toInt());
         } else {
+            // GCOVR_EXCL_START: OMVCamera::connect() always caches a three-part firmware version
             emit firmwareVersion(false, 0, 0, 0);
+            // GCOVR_EXCL_STOP
         }
     } catch (...) {
         emit firmwareVersion(true, 0, 0, 0);
@@ -154,10 +160,12 @@ void OMVSerialThreadWorker::getJPEGPreferred() {
                  m_camera->cachedSystemInfo().value(QStringLiteral("jpeg_present")).toBool();
 
         emit jpegPreferred(false, b);
-    } catch (...) {
+    } catch (...) { // GCOVR_EXCL_LINE: see below
+        // GCOVR_EXCL_START: nothing in the try block can throw: it only reads values cached at connect
         emit jpegPreferred(true, bool());
         delete m_camera;
         m_camera = Q_NULLPTR;
+        // GCOVR_EXCL_STOP
     }
 }
 
@@ -169,10 +177,12 @@ void OMVSerialThreadWorker::getFrameReady() {
 
     try {
         emit frameReady(m_camera->frameReady(true));
-    } catch (...) {
+    } catch (...) { // GCOVR_EXCL_LINE: see below
+        // GCOVR_EXCL_START: nothing in the try block can throw: it only reads values cached at connect
         emit frameReady(false);
         delete m_camera;
         m_camera = Q_NULLPTR;
+        // GCOVR_EXCL_STOP
     }
 }
 
@@ -420,9 +430,11 @@ void OMVSerialThreadWorker::sensorId() {
 
         emit sensorIdDone(false, sensorIds);
     } catch (...) {
+        // GCOVR_EXCL_START: nothing in the try block can throw: it only reads values cached at connect
         emit sensorIdDone(true, QList<int>());
         delete m_camera;
         m_camera = Q_NULLPTR;
+        // GCOVR_EXCL_STOP
     }
 }
 

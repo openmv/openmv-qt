@@ -88,6 +88,7 @@ void OMVSession::doUsbdbgFrameDumpCpl(QByteArray &data)
 
 }
 
+// GCOVR_EXCL_START: the frame dump's unlock step is commented out (see doUsbdbgFrameDumpCpl): nothing queues this
 void OMVSession::doUsbdbgFrameDumpUnlockCpl()
 {
     m_frameSizeW = int();
@@ -96,6 +97,7 @@ void OMVSession::doUsbdbgFrameDumpUnlockCpl()
     m_pixelBuffer.clear();
     emit frameBufferEmpty(true);
 }
+// GCOVR_EXCL_STOP
 
 void OMVSession::doUsbdbgArchStrCpl(QByteArray &data)
 {
@@ -199,6 +201,7 @@ void OMVSession::doUsbdbgFbEnableCpl1()
     emit fbEnableDone();
 }
 
+// GCOVR_EXCL_START: v1 jpegEnable() is commented out (see omv_session_commands.cpp): nothing queues this
 void OMVSession::doUsbdbgJpegEnableCpl()
 {
     emit jpegEnableDone();
@@ -213,6 +216,7 @@ void OMVSession::doUsbdbgJpegEnableCpl1()
 {
     emit jpegEnableDone();
 }
+// GCOVR_EXCL_STOP
 
 void OMVSession::doUsbdbgTxBufLenCpl(QByteArray &data)
 {

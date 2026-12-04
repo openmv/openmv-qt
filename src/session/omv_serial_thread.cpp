@@ -175,7 +175,7 @@ void OMVSerialThreadWorker::createCamera()
 
             if ((vid == vidpid.first) && ((pid & bPidMask) == (vidpid.second & bPidMask))) {
                 // We are connected over USB to a valid camera so we do not need ACKs.
-                m_camera = new OMVCamera(m_port, crc, seq, ack, events,
+                m_camera = new OMVCamera(m_port, crc, seq, ack, events, // GCOVR_EXCL_LINE: counted on the next line
                                          timeout, max_retry, max_payload, drop_rate);
                 break;
             }
@@ -513,10 +513,12 @@ OMVSerialThread::OMVSerialThread(const QJsonDocument &settings,
     m_thread->start();
 }
 
+// GCOVR_EXCL_START: kills the thread outright: not something to do inside a test process
 void OMVSerialThread::terminate()
 {
     m_thread->terminate();
 }
+// GCOVR_EXCL_STOP
 
 } // namespace session
 } // namespace omv

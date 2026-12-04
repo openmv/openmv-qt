@@ -101,12 +101,14 @@ void OMVSession::flashWrite(const QByteArray &data)
         if(isMacHost() && (buffer.size() == (m_bootloaderHS ? HS_EP_SIZE : FS_EP_SIZE)))
         {
             // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
+            // GCOVR_EXCL_START: macOS only (the macOS CI job runs it; coverage is measured on Linux)
             serializeLong(buffer, __BOOTLDR_QUERY);
             m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 BOOTLDR_QUERY_RESPONSE_LEN,
                                                                 BOOTLDR_WRITE_START_DELAY,
                                                                 BOOTLDR_WRITE_END_DELAY,
                                                                 !m_bootloaderFastMode));
+            // GCOVR_EXCL_STOP
         }
         else
         {
@@ -197,12 +199,14 @@ void OMVSession::bootloaderQSPIFWrite(const QByteArray &data)
         if(isMacHost() && (buffer.size() == (m_bootloaderHS ? HS_EP_SIZE : FS_EP_SIZE)))
         {
             // Add non-posted command to ensure sync (also ensures that the packet is not a multiple of 64 bytes)
+            // GCOVR_EXCL_START: macOS only (the macOS CI job runs it; coverage is measured on Linux)
             serializeLong(buffer, __BOOTLDR_QUERY);
             m_postedQueue.enqueue(OMVV1Command(buffer,
                                                                 BOOTLDR_QUERY_RESPONSE_LEN,
                                                                 BOOTLDR_QSPIF_WRITE_START_DELAY,
                                                                 BOOTLDR_QSPIF_WRITE_END_DELAY,
                                                                 !m_bootloaderFastMode));
+            // GCOVR_EXCL_STOP
         }
         else
         {

@@ -117,7 +117,9 @@ void OMVSession::doFrameSizeCpl(int w, int h, int bpp)
         }
         else
         {
+            // GCOVR_EXCL_START: size is never 0 here: 0 is a multiple of the packet size, so it got the extra byte above
             emit frameBufferEmpty(true);
+            // GCOVR_EXCL_STOP
         }
     }
     else
@@ -195,11 +197,13 @@ void OMVSession::commandSucceeded(const OMVV1CommandResult &commandResult)
             doUsbdbgFrameDumpCpl(data);
             break;
         }
+        // GCOVR_EXCL_START: the frame dump's unlock step is commented out (see doUsbdbgFrameDumpCpl): nothing queues this
         case USBDBG_FRAME_DUMP_UNLOCK_CPL:
         {
             doUsbdbgFrameDumpUnlockCpl();
             break;
         }
+        // GCOVR_EXCL_STOP
         case USBDBG_ARCH_STR_CPL:
         {
             doUsbdbgArchStrCpl(data);
@@ -300,6 +304,7 @@ void OMVSession::commandSucceeded(const OMVV1CommandResult &commandResult)
             doUsbdbgFbEnableCpl1();
             break;
         }
+        // GCOVR_EXCL_START: v1 jpegEnable() is commented out (see omv_session_commands.cpp): nothing queues this
         case USBDBG_JPEG_ENABLE_CPL:
         {
             doUsbdbgJpegEnableCpl();
@@ -315,6 +320,7 @@ void OMVSession::commandSucceeded(const OMVV1CommandResult &commandResult)
             doUsbdbgJpegEnableCpl1();
             break;
         }
+        // GCOVR_EXCL_STOP
         case USBDBG_TX_BUF_LEN_CPL:
         {
             doUsbdbgTxBufLenCpl(data);
