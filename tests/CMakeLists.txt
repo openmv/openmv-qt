@@ -13,6 +13,10 @@ add_library(openmv-qt-fakes STATIC
 target_link_libraries(openmv-qt-fakes PUBLIC openmv-qt Qt6::Network)
 target_include_directories(openmv-qt-fakes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
+# The simulated camera as a program, for trying the examples without a camera (see fakecam.cpp).
+add_executable(fakecam fakecam.cpp)
+target_link_libraries(fakecam PRIVATE openmv-qt-fakes)
+
 foreach(test crc buffer misc image transport camera ports netdebug session pixformat portinfo)
     add_executable(tst_${test} tst_${test}.cpp)
     target_link_libraries(tst_${test} PRIVATE openmv-qt-fakes Qt6::Test)
