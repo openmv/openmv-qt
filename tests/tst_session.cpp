@@ -1926,8 +1926,9 @@ private slots:
         board[QStringLiteral("boardArchString")] = QStringLiteral("OPENMV4");
         board[QStringLiteral("boardType")] = QStringLiteral("M7");
 
+        // An entry without USB IDs (it matches nothing) comes first in the table.
         Faults f;
-        V2 r{settingsWith(QStringLiteral("v2"), QJsonObject(), QJsonArray({board}))};
+        V2 r{settingsWith(QStringLiteral("v2"), QJsonObject(), QJsonArray({QJsonObject(), board}))};
         f->vid = 0x1209;
         f->pid = pid;
         QVERIFY(r.connect());

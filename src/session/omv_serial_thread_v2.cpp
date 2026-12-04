@@ -225,6 +225,7 @@ void OMVSerialThreadWorker::getArchString() {
         for (const QJsonValue &v : m_firmwareSettings.object().value(QStringLiteral("boards")).toArray()) {
             QJsonObject o = v.toObject();
             QStringList bVidPid = o.value(QStringLiteral("boardVidPid")).toString().split(QStringLiteral(":"));
+            if (bVidPid.size() != 2) continue; // an entry without USB IDs matches nothing
             int vid = bVidPid.at(0).toInt(nullptr, 16);
             int pid = bVidPid.at(1).toInt(nullptr, 16);
             int bPidMask = o.value(QStringLiteral("boardPidMask")).toString().toInt(nullptr, 16);
@@ -242,6 +243,7 @@ void OMVSerialThreadWorker::getArchString() {
             for (const QJsonValue &v : m_firmwareSettings.object().value(QStringLiteral("boards")).toArray()) {
                 QJsonObject o = v.toObject();
                 QStringList bVidPid = o.value(QStringLiteral("boardVidPid")).toString().split(QStringLiteral(":"));
+                if (bVidPid.size() != 2) continue; // an entry without USB IDs matches nothing
                 int vid = bVidPid.at(0).toInt(nullptr, 16);
                 int pid = bVidPid.at(1).toInt(nullptr, 16);
                 int bPidMask = o.value(QStringLiteral("boardPidMask")).toString().toInt(nullptr, 16);
