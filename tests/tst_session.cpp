@@ -60,6 +60,13 @@ QJsonDocument settings(int v1ReadTimeoutMs = 400, double v2TimeoutSec = 0.4)
     return QJsonDocument(root);
 }
 
+// Long timeouts, for the tests that expect none: the short ones above are for the failure paths,
+// and a busy CI machine can stall a healthy exchange past them.
+QJsonDocument patient()
+{
+    return settings(10000, 5.0);
+}
+
 QByteArray jpeg(int w, int h)
 {
     QImage img(w, h, QImage::Format_RGB32);
@@ -914,7 +921,7 @@ private slots:
     void v1Commands()
     {
         QFETCH(Command, command);
-        V1 r;
+        V1 r{patient()};
         QVERIFY(r.connect());
         r.camera([](FakeV1Device &d) {
             d.text = "hello\n";
@@ -932,7 +939,7 @@ private slots:
     void v1CommandsWithTheOlderForms()
     {
         QFETCH(Command, command);
-        V1 r;
+        V1 r{patient()};
         QVERIFY(r.connect());
         r.io->breakUpGetAttributeCommand(true);
         r.io->breakUpSetAttributeCommand(true);
@@ -972,7 +979,7 @@ private slots:
     void v2Commands()
     {
         QFETCH(Command, command);
-        V2 r;
+        V2 r{patient()};
         r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
         r.dev.addChannel(5, "data", FakeDevice::READ | FakeDevice::WRITE | FakeDevice::DYNAMIC).data = "x";
         r.dev.channel(FakeDevice::STDOUT).data = "hello\n";
@@ -2063,7 +2070,7 @@ private slots:
     void v1WritesThatDrainSlowly()
     {
         Faults f;
-        V1 r;
+        V1 r{patient()};
         QVERIFY(r.connect());
         f->slowDrain = 4;
         QSignalSpy running(r.io, &OMVSession::scriptRunning);
