@@ -2318,6 +2318,45 @@ private slots:
         QCOMPARE(printed.at(0).at(0).toByteArray(), QByteArray("partial"));
     }
 
+    // ---- every v2 command, in two more states --------------------------------------------
+
+    void v2CommandsWithoutAPort_data() { commandRows(); }
+
+    // v2 mode with no port ever opened: every command ends, as a failure or with a default.
+    void v2CommandsWithoutAPort()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        QSignalSpy forced(r.io, &OMVSession::protocolVersionDone);
+        r.io->forceV2Protocol();
+        QVERIFY(forced.wait(3000));
+        QVERIFY(run(r.io, command));
+        QVERIFY(r.io->queueisEmpty());
+        QVERIFY(r.dev.opcodes.isEmpty());
+    }
+
+    void v2CommandsQueuedTogether_data() { commandRows(); }
+
+    // Commands issued back to back wait their turn: the queue isn't reported empty in between.
+    void v2CommandsQueuedTogether()
+    {
+        QFETCH(Command, command);
+        V2 r;
+        r.dev.addChannel(4, "profile", FakeDevice::READ | FakeDevice::LOCK);
+        r.dev.addChannel(5, "data", FakeDevice::READ | FakeDevice::WRITE | FakeDevice::DYNAMIC).data = "x";
+        QVERIFY(r.connect());
+        QVERIFY(run(r.io, [](OMVSession *io) { io->getFirmwareVersion(); }));
+        QSignalSpy emptied(r.io, &OMVSession::queueEmpty);
+        command(r.io);
+        r.io->getFirmwareVersion();
+        if (!r.io->queueisEmpty()) {
+            QVERIFY(emptied.wait(8000) || r.io->queueisEmpty());
+        }
+        QTest::qWait(5);
+        QVERIFY(r.io->queueisEmpty());
+        QVERIFY(emptied.size() <= 1);
+    }
+
     // A v2 camera has no MTU to learn.
     void v2HasNoMtuToLearn()
     {
