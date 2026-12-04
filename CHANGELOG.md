@@ -34,6 +34,11 @@ All notable changes to this project are documented here. The format follows
   piece used to discard the ones before it. No firmware implements `LEARN_MTU`, so this could not
   happen in the field.
 
+- An `OMVCamera` destroyed while its port throws no longer passes the exception out of its
+  destructor (which ends the program); it lets go of the transport and carries on.
+- A board-table entry without `boardVidPid` is skipped when the session looks a camera up by its
+  USB IDs. It was indexed past its end.
+
 ### Changed
 
 - The protocol library's sources moved to `src/protocol`. Include paths and the
