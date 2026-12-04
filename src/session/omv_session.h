@@ -7,7 +7,7 @@
  * Where OMVCamera (src/protocol) blocks, this never does. A command is a slot that returns at
  * once; its result is a signal, later. The port and the protocol live on a thread of their own
  * (OMVSerialThread), and this object, on your thread, queues what you ask for and hands the
- * results back. It also speaks the old (v1) protocol, for cameras with firmware from before v2,
+ * results back. It also speaks the old (v1) protocol, for cameras with firmware before 5.0.0,
  * behind the same slots and signals.
  *
  *     auto *thread = new OMVSerialThread(settings);   // settings: QJsonDocument(), or the IDE's

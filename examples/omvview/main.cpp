@@ -14,7 +14,7 @@
  * answer is a signal, later. So the program is a chain -- open the port, find the protocol,
  * connect, run the script -- and after that a timer that keeps asking for text and frames.
  *
- * This handles current firmware. For firmware old enough to speak the v1 protocol, OMVSession
+ * This handles firmware 5.0.0 and later (the v2 protocol). For older firmware (v1), OMVSession
  * also has to be told what that firmware version does differently (see "public slots: // private"
  * in omv_session.h, and connect() in the OpenMV IDE).
  */

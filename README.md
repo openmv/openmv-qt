@@ -16,7 +16,8 @@ channels a script publishes. It is what the [OpenMV IDE](https://github.com/open
 to a camera with, packaged so other applications can use it.
 
 It implements the host side of the OpenMV protocol (v2), the same protocol as the
-[openmv Python package](https://pypi.org/project/openmv/).
+[openmv Python package](https://pypi.org/project/openmv/). Firmware 5.0.0 and later speaks v2;
+firmware before 5.0.0 speaks the old v1 protocol, which only the session library below handles.
 
 - [Examples](#examples)
 - [Which library](#which-library)
@@ -51,7 +52,8 @@ fakecam -- omvview {port}      # {port} becomes the simulated camera's port name
 
 There are two, and the headers say how to use each:
 
-- **`OpenMVQt::openmv-qt`**, [`omv_camera.h`](src/protocol/omv_camera.h): `OMVCamera`. Every call
+- **`OpenMVQt::openmv-qt`**, [`omv_camera.h`](src/protocol/omv_camera.h): `OMVCamera`, for
+  cameras with firmware 5.0.0 or later (the v2 protocol). Every call
   blocks until the camera answers, and throws if it doesn't. Right for a command-line tool, a
   test rig, or a worker thread of your own.
 
@@ -68,7 +70,7 @@ There are two, and the headers say how to use each:
 - **`OpenMVQt::session`**, [`omv_session.h`](src/session/omv_session.h): `OMVSession`. Nothing
   blocks: commands are slots, answers are signals, and the port lives on a thread of its own. Right
   for a GUI. It is the OpenMV IDE's own camera layer, moved here as it was, and it also speaks the
-  old (v1) protocol of cameras with firmware from before v2.
+  v1 protocol of cameras with firmware before 5.0.0.
 
 ## Building
 

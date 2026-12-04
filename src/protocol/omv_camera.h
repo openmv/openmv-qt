@@ -2,7 +2,8 @@
  *
  * Copyright (c) 2025-2026 OpenMV, LLC.
  *
- * OMVCamera: an OpenMV Cam, over the OpenMV protocol (v2).
+ * OMVCamera: an OpenMV Cam with firmware 5.0.0 or later, over the OpenMV protocol (v2). (Older
+ * firmware speaks the v1 protocol, which OMVSession in src/session handles.)
  *
  * Give it an open OMVPort (omv_port.h) and call connect(). After that every call is a blocking
  * request to the camera: run a script, read what it prints, read frames, read and write channels.
