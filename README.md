@@ -12,15 +12,15 @@
 
 A Qt library for talking to [OpenMV Cams](https://openmv.io): connect over USB, a serial port, WiFi
 or Ethernet, run scripts, read their output, stream the frame buffer, and read and write the
-channels a script publishes. It is the protocol layer of the
-[OpenMV IDE](https://github.com/openmv/openmv-ide), packaged so other applications can use it.
+channels a script publishes. It is what the [OpenMV IDE](https://github.com/openmv/openmv-ide) talks
+to a camera with, packaged so other applications can use it.
 
 It implements the host side of the OpenMV protocol (v2), the same protocol as the
 [openmv Python package](https://pypi.org/project/openmv/).
 
-- [Requirements](#requirements)
+- [Examples](#examples)
+- [Which library](#which-library)
 - [Building](#building)
-- [Using it](#using-it)
 - [Ports](#ports)
 - [Network debugging](#network-debugging)
 - [What's in the library](#whats-in-the-library)
@@ -28,12 +28,52 @@ It implements the host side of the OpenMV protocol (v2), the same protocol as th
 - [Contributing to the project](#contributing-to-the-project)
   + [Contribution guidelines](#contribution-guidelines)
 
-## Requirements
+## Examples
 
-- Qt 6.5 or later: Core, Gui (for `QImage`), Network and SerialPort.
-- A C++17 compiler and CMake 3.21 or later.
+The examples are the documentation: each is one short, commented `main.cpp`. Start with `omvrun`.
+
+| Example | Shows | Run it |
+|---|---|---|
+| [`omvrun`](examples/omvrun/main.cpp) | The basics, in order: open a port, connect, run a script, print what it prints | `omvrun COM3 examples/hello.py` |
+| [`omvstream`](examples/omvstream/main.cpp) | Reading frames, and measuring a link's frame rate | `omvstream COM3 10 VGA` |
+| [`omvview`](examples/omvview/main.cpp) | A GUI: a window with the camera's frame buffer and its script's output, using the non-blocking `OMVSession` | `omvview COM3` |
+| [`omvnet`](examples/omvnet/main.cpp) | Setting a camera up for WiFi or Ethernet debugging, and finding cameras on the network | `omvnet find` |
+
+A port is a serial port name (`COM3`, `/dev/ttyACM0`) or a network camera as `name:address:port`.
+
+No camera to hand? `fakecam` (built with the tests) is a simulated one:
+
+```sh
+fakecam -- omvview {port}      # {port} becomes the simulated camera's port name
+```
+
+## Which library
+
+There are two, and the headers say how to use each:
+
+- **`OpenMVQt::openmv-qt`**, [`omv_camera.h`](src/protocol/omv_camera.h): `OMVCamera`. Every call
+  blocks until the camera answers, and throws if it doesn't. Right for a command-line tool, a
+  test rig, or a worker thread of your own.
+
+  ```cpp
+  OMVPort *port = OMVPortFactory::createPort(QStringLiteral("/dev/ttyACM0"));
+  port->open(QIODevice::ReadWrite);
+  OMVCamera cam(port, true, true, !port->reliableTransport(), port->fullDuplexTransport(),
+                port->readTimeoutMs() / 1000.0, 3, port->maxPayload());
+  cam.connect();
+  cam.exec(QStringLiteral("print('hello')"));
+  QString text = cam.readStdout();
+  ```
+
+- **`OpenMVQt::session`**, [`omv_session.h`](src/session/omv_session.h): `OMVSession`. Nothing
+  blocks: commands are slots, answers are signals, and the port lives on a thread of its own. Right
+  for a GUI. It is the OpenMV IDE's own camera layer, moved here as it was, and it also speaks the
+  old (v1) protocol of cameras with firmware from before v2.
 
 ## Building
+
+Needs Qt 6.5 or later (Core, Gui, Network, SerialPort; Widgets for the `omvview` example only), a
+C++17 compiler and CMake 3.21 or later.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/<compiler>
@@ -52,13 +92,11 @@ Built on its own, the tests and examples come along. Options:
 | `OPENMV_QT_INSTALL` | on when top-level | Install headers, library and the CMake package |
 | `BUILD_SHARED_LIBS` | off | Build a shared library |
 
-### In your project
-
-Installed:
+In your project, installed:
 
 ```cmake
 find_package(OpenMVQt REQUIRED)
-target_link_libraries(myapp PRIVATE OpenMVQt::openmv-qt)
+target_link_libraries(myapp PRIVATE OpenMVQt::openmv-qt)   # and/or OpenMVQt::session
 ```
 
 Or vendored, as a submodule (this is how the OpenMV IDE uses it):
@@ -68,106 +106,37 @@ add_subdirectory(openmv-qt)
 target_link_libraries(myapp PRIVATE OpenMVQt::openmv-qt)
 ```
 
-## Using it
-
-```cpp
-#include <omv_camera.h>
-#include <omv_port.h>
-
-using namespace omv;
-
-// A serial port name, or a network camera as name:address:port.
-OMVPort *port = OMVPortFactory::createPort(QStringLiteral("/dev/ttyACM0"));
-port->open(QIODevice::ReadWrite);
-port->setDataTerminalReady(true);
-
-// CRC and sequence numbers on; ACKs only where the link needs them.
-OMVCamera cam(port, true, true, !port->reliableTransport(), true,
-              port->readTimeoutMs() / 1000.0, 3, port->maxPayload());
-cam.connect();
-qInfo().noquote() << cam.systemInfoString();
-
-cam.exec(QStringLiteral("import csi\n"
-                        "c = csi.CSI()\n"
-                        "c.reset()\n"
-                        "while True:\n"
-                        "    c.snapshot()\n"));
-cam.streaming(true); // JPEG frames
-
-for (;;) {
-    QString text = cam.readStdout();         // the script's print() output
-    OMVFrame frame;
-    if (cam.frameReady() && cam.readFrame(frame)) {
-        // frame.image is a QImage; frame.fps is the camera's own frame rate
-    }
-}
-```
-
-The calls block until the camera answers, so drive the camera from a worker thread in a GUI
-application. Protocol errors are thrown as `OMVPException` and its subclasses; the library resyncs
-the link and retries once on its own before giving up. [`examples/omvstream`](examples/omvstream)
-is a complete program: it streams from a camera and reports the frame rate.
-
 ## Ports
 
 | Port | Name | Notes |
 |---|---|---|
 | `OMVSerialPort` | `COM3`, `/dev/ttyACM0`, ... | USB (CDC) or a UART |
-| `OMVNetworkPort` | `name:address:port` | One TCP connection, to a camera set up for [network debugging](#network-debugging). |
+| `OMVNetworkPort` | `name:address:port` | One TCP connection, to a camera set up for [network debugging](#network-debugging) |
 
 `OMVPortFactory::createPort()` picks the right one from the name. To carry the protocol over
-something else, subclass `OMVPort`.
+something else, subclass `OMVPort` and hand it to the factory with `OMVPortFactory::setCreator()`.
 
 ## Network debugging
 
 An OpenMV Cam (firmware 6.0.0 or later) can be debugged over WiFi or Ethernet instead of USB. The
 camera runs an agent from its `boot.py` that brings up the network, announces itself over mDNS as
-`omv-<serial>.local`, and serves the debug protocol on TCP port 43985. The agent is
-[`agent/omv_network_agent.py`](agent/omv_network_agent.py); `omv_netdebug.h` writes the `boot.py`
-around it with the camera's network settings, so a program sets a camera up like this:
-
-```cpp
-#include <omv_netdebug.h>
-
-OMVNetworkDebugConfig config;
-config.interface = OMVNetworkDebugConfig::WiFi; // or Ethernet, or Disabled to go back to USB
-config.serial = usbSerialNumber;                // names the camera omv-<serial>.local
-config.ssid = QStringLiteral("My Network");
-config.password = QStringLiteral("secret");
-
-// Write it to boot.py on the camera's USB drive, then reset the camera.
-QFile boot(drive + QStringLiteral("/boot.py"));
-boot.open(QIODevice::WriteOnly);
-boot.write(OMVNetworkDebug::bootScript(config, userCode).toUtf8());
-```
-
-`OMVNetworkDebug::parseBootScript()` reads a `boot.py` back: its settings, and any code the user
-added below the agent, which `bootScript()` keeps. While network debugging is on, the camera's USB
-debugging is off.
-
-Then find the camera and connect to it like to any other port:
-
-```cpp
-OMVNetworkDiscovery discovery;
-QObject::connect(&discovery, &OMVNetworkDiscovery::cameraAnnounced, [](const OMVNetworkCamera &camera) {
-    OMVPort *port = OMVPortFactory::createPort(camera.portName()); // "omv-<serial>:<address>:43985"
-    // ...
-});
-discovery.start();
-```
-
-[`examples/omvnet`](examples/omvnet) does both from the command line:
+`omv-<serial>.local`, and serves the debug protocol on TCP port 43985. While network debugging is
+on, the camera's USB debugging is off.
 
 ```sh
-omvnet setup E: wifi "My Network" secret   # or: ethernet, disabled
+omvnet setup E: wifi "My Network" secret   # writes boot.py to the camera's drive; or: ethernet, disabled
 omvnet find                                # omv-004732634236:192.168.1.20:43985
-omvstream omv-004732634236:192.168.1.20:43985
+omvrun omv-004732634236:192.168.1.20:43985 examples/hello.py
 ```
+
+[`examples/omvnet`](examples/omvnet/main.cpp) is how a program does the same with
+[`omv_netdebug.h`](src/protocol/omv_netdebug.h): `OMVNetworkDebug` writes and reads the `boot.py`
+(keeping any code of the user's in it), and `OMVNetworkDiscovery` finds cameras. The agent itself
+is [`agent/omv_network_agent.py`](agent/omv_network_agent.py).
 
 ## What's in the library
 
-Two libraries. `OpenMVQt::openmv-qt` (`src/protocol`) is the protocol: blocking calls that do one
-thing each, the same commands as the openmv Python package.
+`OpenMVQt::openmv-qt` (`src/protocol`):
 
 | | |
 |---|---|
@@ -181,13 +150,7 @@ thing each, the same commands as the openmv Python package.
 | `omv_exceptions.h` | The exceptions the library throws |
 | `omv_debug.h` | Optional packet- and event-level logging, to a sink you provide |
 
-`OpenMVQt::session` (`src/session`) is what the OpenMV IDE runs a camera with, moved here from the
-IDE as it was. It links the protocol library and adds a thread and an asynchronous API: commands in
-as slots, results out as signals. It also speaks the old (v1) protocol, for cameras with firmware
-from before v2. Its tests run it against simulated v1 and v2 cameras over a local TCP port, through
-ports that fail on request and a made-up list of serial ports, and cover every line of it that can
-run. The few that can't (disabled commands, a retry loop compiled to one pass, macOS-only lines) are
-marked in the code with the reason.
+`OpenMVQt::session` (`src/session`):
 
 | | |
 |---|---|
@@ -200,9 +163,10 @@ marked in the code with the reason.
 
 ## Testing
 
-The tests run the library against a simulated camera (`tests/fakedevice.*`) that implements the
-device side of the protocol the way the firmware does, including fault injection for lost,
-corrupted, stale and duplicated packets, so no hardware is needed:
+No hardware is needed. The tests run both libraries against simulated cameras (`tests/fake*`) that
+implement the device side of the protocol the way the firmware does -- v2, v1 and the v1
+bootloader -- with faults on request: lost, corrupted, stale and duplicated packets, ports that
+fail to open, cut writes short or throw. The examples are run against the simulated camera too.
 
 ```sh
 ctest --test-dir build --output-on-failure
@@ -210,9 +174,11 @@ ctest --test-dir build --output-on-failure
 
 Set `OMV_TEST_LOG=1` to see the library's log while they run. CTest runs every suite twice, with
 the library's logging on and off. The tests cover every line, function and branch of the protocol
-library and every line and function of the session layer, and CI fails below 95%. For coverage, configure with `-DOPENMV_QT_COVERAGE=ON`, run the tests,
-then run gcovr as [the CI job](.github/workflows/ci.yml) does. Another test compiles the camera
-agent with CPython, to catch a syntax error before a camera does.
+library, and every line and function of the session layer that can run (what can't is marked in
+the code, with the reason); CI fails below 95%. For coverage, configure with
+`-DOPENMV_QT_COVERAGE=ON`, run the tests, then run gcovr as
+[the CI job](.github/workflows/ci.yml) does. Another test compiles the camera agent with CPython,
+to catch a syntax error before a camera does.
 
 ## Contributing to the project
 

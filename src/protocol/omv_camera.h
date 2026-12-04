@@ -28,8 +28,7 @@
  * script is doing calls readStdout(), frameReady() and readFrame() in a loop, a millisecond or so
  * apart, as examples/omvstream does. When idle, call pollEvents() instead so events aren't missed.
  *
- * Examples: examples/omvrun (run a script), examples/omvstream (frames), examples/omvview (a
- * window on the frame buffer).
+ * Examples: examples/omvrun (run a script) and examples/omvstream (frames).
  */
 
 #pragma once

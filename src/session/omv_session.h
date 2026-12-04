@@ -36,7 +36,7 @@
  * QPixmap. Frames arrive as QPixmap, so the program needs a QGuiApplication (or QApplication),
  * not a QCoreApplication.
  *
- * Example: examples/omvsession.
+ * Example: examples/omvview.
  */
 
 #ifndef OMV_SESSION_H

@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Examples: `omvrun` (run a script and print its output: the place to start) and `omvview` (a
+  window with the frame buffer and the script's output, on `OMVSession`). The README now leads
+  with the examples, and `omv_camera.h` and `omv_session.h` say how to use what they declare.
+- `fakecam` (built with the tests): a simulated camera on a local TCP port, for trying the
+  examples with no camera. CTest runs each example against it.
 - `OpenMVQt::session` (`src/session`): the OpenMV IDE's serial thread and I/O objects, moved here
   as they were and renamed (`OMVSession`, `OMVSerialThread`, `OMVSerialPortInfo`, in
   `omv::session`), with their sources split by what each part does and the old (v1) protocol in

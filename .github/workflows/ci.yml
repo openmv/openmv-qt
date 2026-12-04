@@ -158,7 +158,7 @@ jobs:
 
       - name: Build the examples against the installed package
         run: |
-          for example in omvstream omvnet; do
+          for example in omvrun omvstream omvnet omvview; do
             cmake -S examples/$example -B build-$example -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/openmv-qt;$QT_ROOT_DIR"
             cmake --build build-$example
             test -x build-$example/$example
