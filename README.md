@@ -184,8 +184,10 @@ thing each, the same commands as the openmv Python package.
 `OpenMVQt::session` (`src/session`) is what the OpenMV IDE runs a camera with, moved here from the
 IDE as it was. It links the protocol library and adds a thread and an asynchronous API: commands in
 as slots, results out as signals. It also speaks the old (v1) protocol, for cameras with firmware
-from before v2. Its tests run it against simulated v1 and v2 cameras over a local TCP port, and
-cover about 91% of it; most of the rest needs a real serial port.
+from before v2. Its tests run it against simulated v1 and v2 cameras over a local TCP port, through
+ports that fail on request and a made-up list of serial ports, and cover every line of it that can
+run. The few that can't (disabled commands, a retry loop compiled to one pass, macOS-only lines) are
+marked in the code with the reason.
 
 | | |
 |---|---|
@@ -207,8 +209,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 Set `OMV_TEST_LOG=1` to see the library's log while they run. CTest runs every suite twice, with
-the library's logging on and off. The tests cover every line, function and branch of the library,
-and CI fails below 95%. For coverage, configure with `-DOPENMV_QT_COVERAGE=ON`, run the tests,
+the library's logging on and off. The tests cover every line, function and branch of the protocol
+library and every line and function of the session layer, and CI fails below 95%. For coverage, configure with `-DOPENMV_QT_COVERAGE=ON`, run the tests,
 then run gcovr as [the CI job](.github/workflows/ci.yml) does. Another test compiles the camera
 agent with CPython, to catch a syntax error before a camera does.
 

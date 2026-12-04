@@ -17,4 +17,4 @@ comment:
 ignore:
   - "tests/**"
   - "examples/**"
-  - "src/session/**" # moved from the OpenMV IDE; its tests don't cover all of it yet
+  - "src/session/**" # gated in ci.yml on lines and functions; its branches aren't all covered yet

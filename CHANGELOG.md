@@ -13,9 +13,15 @@ All notable changes to this project are documented here. The format follows
   `omv::session`), with their sources split by what each part does and the old (v1) protocol in
   `v1/`, and its long functions cut into named steps. No logic changes beyond the fixes below.
 - Tests for the session layer: it runs, with its real thread and queue, against simulated v1 and
-  v2 cameras (and a v1 bootloader) on a local TCP port. They cover about 91% of its lines; the
-  rest needs a real serial port, or is disabled code. The coverage gate still measures
-  `src/protocol` only.
+  v2 cameras (and a v1 bootloader) on a local TCP port. They cover every line of it that can run; what can't
+  (disabled commands, a retry loop compiled to one pass, macOS-only lines) is marked in the code
+  with the reason. CI gates its line and function coverage at 95%, alongside the protocol
+  library's gate.
+- `OMVPortFactory::setCreator()`: have the factory make ports of your own -- another transport, or
+  a test's.
+- `OMVSerialPortInfo::availablePorts()` and `fromPortName()`, which the session now finds ports
+  with, and `setPortListSource()` and a constructor from plain values to put a list of your own
+  in the system's place.
 
 ### Fixed
 
