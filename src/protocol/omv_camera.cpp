@@ -59,7 +59,14 @@ OMVCamera::OMVCamera(OMVPort *serial_,
 
 OMVCamera::~OMVCamera()
 {
-    disconnect();
+    try {
+        disconnect();
+    } catch (...) {
+        // The port threw while its last bytes were drained. A destructor must not pass that on;
+        // there is nothing more to send, so just let go of the transport.
+        delete transport;
+        transport = nullptr;
+    }
 }
 
 // Overall connect budget. The handshake gives up (throws) once this is spent, so a bad link fails

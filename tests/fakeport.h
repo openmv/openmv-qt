@@ -34,7 +34,13 @@ public:
     bool setBaudRate(qint32) override { return true; }
     bool open(QIODevice::OpenMode) override { m_open = true; return true; }
     bool isOpen() override { return m_open; }
-    bool flush() override { return true; }
+    bool flush() override
+    {
+        if (m_throwOnFlush) {
+            throw std::runtime_error("port exploded");
+        }
+        return true;
+    }
     QString errorString() override { return QStringLiteral("fake port"); }
     void clearError() override {}
 
@@ -97,6 +103,7 @@ public:
     void shortWrites(int n) { m_shortWrites = n; }
     void setReliable(bool on) { m_reliable = on; } // unreliable: serial-like (keep-alives on Windows)
     void throwOnWrite(int kind) { m_throwOnWrite = kind; } // 1: std::runtime_error, 2: an int
+    void throwOnFlush(bool on) { m_throwOnFlush = on; }
     void zeroWrites(int n) { m_zeroWrites = n; }            // accept nothing, as a full buffer would
     void stuck(bool on) { m_stuck = on; }                    // written bytes never drain
     void drainAfter(int n) { m_drainAfter = n; }             // ...or drain after n looks
@@ -111,6 +118,7 @@ private:
     int m_maxPayload = 4096;
     bool m_reliable = true;
     int m_throwOnWrite = 0;
+    bool m_throwOnFlush = false;
     int m_zeroWrites = 0;
     bool m_stuck = false;
     int m_drainAfter = 0;

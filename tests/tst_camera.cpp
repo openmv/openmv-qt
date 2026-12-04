@@ -1072,6 +1072,22 @@ private slots:
         r.dev.dropOpcodeCount = 1;
         QCOMPARE(r.cam.memoryStats().size(), 2);
     }
+
+    // A port that throws as the camera is destroyed: the destructor keeps it to itself.
+    void destroyedOverAPortThatThrows()
+    {
+        FakeDevice dev;
+        FakePort *port = new FakePort(&dev);
+        {
+            OMVCamera cam(port, true, true, false, true, 0.3, 3, 4096, 0.0);
+            cam.connect();
+            QVERIFY(cam.isConnected());
+            port->throwOnFlush(true);
+            QVERIFY_THROWS_EXCEPTION(std::runtime_error, cam.disconnect());
+            QVERIFY(cam.isConnected()); // the disconnect didn't get to finish
+        }
+        delete port;
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCamera)
